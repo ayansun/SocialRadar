@@ -114,3 +114,49 @@ def test_admin_sees_all_leads(make_client, admin_client):
 
     assert len(admin_client.get("/api/matches").json()) == 1
     assert len(admin_client.get("/api/notifications").json()) == 1
+
+
+def test_shared_post_counts_and_filters_do_not_reveal_private_leads(make_client, admin_client):
+    alice, bob = make_client("alice"), make_client("bob")
+    create_tracker(alice, name="Alice private tracker")
+    post = create_post(alice)["post"]
+
+    assert alice.get(f"/api/posts/{post['id']}").json()["match_count"] == 1
+    assert bob.get(f"/api/posts/{post['id']}").json()["match_count"] == 0
+    assert bob.get("/api/posts").json()[0]["match_count"] == 0
+    assert bob.get("/api/posts", params={"has_matches": True}).json() == []
+    assert [p["id"] for p in bob.get("/api/posts", params={"has_matches": False}).json()] == [post["id"]]
+    assert admin_client.get(f"/api/posts/{post['id']}").json()["match_count"] == 1
+    assert len(admin_client.get("/api/posts", params={"has_matches": True}).json()) == 1
+
+
+def test_nested_post_counts_are_scoped_to_caller(make_client, admin_client):
+    alice, bob = make_client("alice"), make_client("bob")
+    create_tracker(alice, name="Alice tracker")
+    create_tracker(bob, name="Bob tracker")
+    result = create_post(alice)
+    assert result["post"]["match_count"] == 1
+    assert result["matches"][0]["post"]["match_count"] == 1
+    for caller in (alice, bob):
+        assert caller.get("/api/matches").json()[0]["post"]["match_count"] == 1
+        assert caller.get("/api/notifications").json()[0]["post"]["match_count"] == 1
+        assert caller.get("/api/stats").json()["recent_matches"][0]["post"]["match_count"] == 1
+    assert admin_client.get("/api/matches").json()[0]["post"]["match_count"] == 2
+
+
+def test_cannot_assign_tracker_to_someone_else(make_client, test_session):
+    from sqlalchemy import select
+    from app.models import Tracker, User
+
+    alice, bob = make_client("alice"), make_client("bob")
+    bob_id = bob.get("/auth/me").json()["id"]
+    response = alice.post("/api/trackers", json={
+        "name": "Attempted reassignment", "keywords": ["site"],
+        "platforms": ["bluesky"], "owner_id": bob_id,
+    })
+    assert response.status_code == 201
+    tracker_id = response.json()["id"]
+    with test_session() as db:
+        alice_id = db.scalar(select(User.id).where(User.username == "alice"))
+        assert db.get(Tracker, tracker_id).owner_id == alice_id
+    assert bob.get(f"/api/trackers/{tracker_id}").status_code == 403

@@ -1037,17 +1037,57 @@ td:last-child {
 }
 
 /* ---- Login / register ---- */
-.auth-screen { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center;
-  justify-content: center; background: var(--bg, #f6f7f9); }
-.auth-screen[hidden] { display: none; }
-.auth-card { display: flex; flex-direction: column; gap: 12px; width: min(360px, 90vw);
-  padding: 24px; border: 1px solid rgba(128,128,128,.3); border-radius: 12px;
-  background: var(--surface, var(--bg, #fff)); }
-.auth-card h1 { margin: 0 0 4px; font-size: 1.3rem; }
-.auth-card label { display: flex; flex-direction: column; gap: 4px; font-size: .9rem; }
-.auth-card input { padding: 8px 10px; font: inherit; border-radius: 8px;
-  border: 1px solid rgba(128,128,128,.5); }
-.auth-error { margin: 0; color: #c0392b; font-size: .9rem; }
-.auth-switch { background: none; border: 0; padding: 0; color: inherit; opacity: .75;
-  text-decoration: underline; cursor: pointer; font: inherit; font-size: .85rem; text-align: left; }
-.user-name { font-weight: 600; }
+.auth-screen {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+  background: var(--bg);
+}
+.auth-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: min(420px, 100%);
+  padding: 28px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: 12px;
+  background: var(--card);
+}
+.auth-brand { margin: 0; color: var(--signal-text); font-weight: 500; }
+.auth-card h1 { margin: 0; font-size: 1.6rem; line-height: 1.25; }
+.auth-card .hint { margin: 0; }
+.auth-card label { display: flex; flex-direction: column; gap: 6px; margin: 0; font-size: 1rem; }
+.auth-card input { margin: 0; padding: 10px 12px; font: inherit; font-size: 1rem; }
+.auth-card button { min-height: 42px; }
+.auth-error { margin: 0; color: var(--negative); font-size: .95rem; }
+.auth-switch {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--text-2);
+  text-decoration: underline;
+  cursor: pointer;
+  font: inherit;
+  font-size: .95rem;
+  text-align: left;
+}
+.auth-switch:hover { color: var(--text); background: none; }
+.user-name { font-weight: 500; overflow-wrap: anywhere; }
+
+@media (max-width: 760px) {
+  .sidebar-foot {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    margin: 12px 4px 0;
+    padding-top: 8px;
+  }
+  .sidebar-foot .storage-note { display: none; }
+  .sidebar-foot #logout { min-height: 32px; }
+  .auth-card { padding: 24px; }
+}

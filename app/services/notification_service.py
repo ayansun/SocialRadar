@@ -8,7 +8,7 @@ from app.models import Match, Notification, Tracker, User
 from app.services.common import ensure_access, post_view
 
 
-def to_response(db: Session, notification: Notification) -> dict:
+def to_response(db: Session, notification: Notification, user: User | None = None) -> dict:
     """Add the message text and the related post to a notification.
 
     The message is built here (not stored) so it always shows the current
@@ -25,7 +25,7 @@ def to_response(db: Session, notification: Notification) -> dict:
         "tracker_id": match.tracker_id,
         "post_id": match.post_id,
         "message": message,
-        "post": post_view(db, match.post),
+        "post": post_view(db, match.post, user),
         "is_read": notification.is_read,
         "created_at": notification.created_at,
     }
@@ -64,7 +64,7 @@ def list_notifications(db: Session, user: User, is_read: bool | None = None) -> 
     query = _own(select(Notification), user).order_by(Notification.id.desc())
     if is_read is not None:
         query = query.where(Notification.is_read == is_read)
-    return [to_response(db, n) for n in db.scalars(query)]
+    return [to_response(db, n, user) for n in db.scalars(query)]
 
 
 def count_unread(db: Session, user: User) -> int:
@@ -76,7 +76,7 @@ def set_read(db: Session, user: User, notification_id: int, is_read: bool) -> di
     notification = _get(db, user, notification_id)
     notification.is_read = is_read
     db.commit()
-    return to_response(db, notification)
+    return to_response(db, notification, user)
 
 
 def delete_notification(db: Session, user: User, notification_id: int) -> None:

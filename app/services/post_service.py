@@ -10,7 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.errors import ConflictError, NotFoundError
-from app.models import Match, Post, User
+from app.models import Match, Post, Tracker, User
 from app.schemas.common import Platform, PostSource
 from app.schemas.post import PostCreate
 from app.services import lead_service, matching_service
@@ -30,6 +30,7 @@ def list_posts(
     source: PostSource | None = None,
     search: str | None = None,
     has_matches: bool | None = None,
+    user: User | None = None,
 ) -> list[dict]:
     """Newest first, with optional filters."""
     query = select(Post).order_by(Post.id.desc())
@@ -42,13 +43,18 @@ def list_posts(
         escaped = needle.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         query = query.where((Post.text + " " + Post.author).ilike(f"%{escaped}%", escape="\\"))
     if has_matches is not None:
-        has_any = select(Match.id).where(Match.post_id == Post.id).exists()
+        matching = select(Match.id).where(Match.post_id == Post.id)
+        if user is not None and user.role != "admin":
+            matching = matching.join(Tracker, Match.tracker_id == Tracker.id).where(
+                Tracker.owner_id == user.id
+            )
+        has_any = matching.exists()
         query = query.where(has_any if has_matches else ~has_any)
-    return [post_view(db, p) for p in db.scalars(query)]
+    return [post_view(db, p, user) for p in db.scalars(query)]
 
 
-def get_post(db: Session, post_id: int) -> dict:
-    return post_view(db, _get(db, post_id))
+def get_post(db: Session, post_id: int, user: User | None = None) -> dict:
+    return post_view(db, _get(db, post_id), user)
 
 
 def create_post(
@@ -92,10 +98,10 @@ def create_post(
         new_matches = [m for m in new_matches if m.tracker.owner_id == user.id]
 
     return {
-        "post": post_view(db, post),
+        "post": post_view(db, post, user),
         "matches_created": len(new_matches),
         "notifications_created": len(new_matches),
-        "matches": [lead_service.to_response(db, m) for m in new_matches],
+        "matches": [lead_service.to_response(db, m, user) for m in new_matches],
     }
 
 

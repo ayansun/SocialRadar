@@ -24,8 +24,9 @@ def list_posts(
     search: str | None = Query(default=None, description="Part of the text or author"),
     has_matches: bool | None = Query(default=None, description="Only posts with / without matches"),
     db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
 ):
-    return post_service.list_posts(db, platform, source, search, has_matches)
+    return post_service.list_posts(db, platform, source, search, has_matches, user=user)
 
 
 @router.post(
@@ -48,8 +49,10 @@ def create_post(
 @router.get(
     "/{post_id}", response_model=PostResponse, summary="Get one post", responses=NOT_FOUND
 )
-def get_post(post_id: int, db: Session = Depends(get_db)):
-    return post_service.get_post(db, post_id)
+def get_post(
+    post_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)
+):
+    return post_service.get_post(db, post_id, user=user)
 
 
 @router.delete(

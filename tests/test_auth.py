@@ -138,7 +138,7 @@ def test_protected_endpoint_with_invalid_token(anon_client):
 
 def test_token_signed_with_other_key_is_rejected(anon_client):
     anon_client.post("/auth/register", json=REGISTER)
-    fake = jwt.encode({"sub": "1"}, "some-other-secret", algorithm=JWT_ALGORITHM)
+    fake = jwt.encode({"sub": "1"}, "a-different-key-of-at-least-thirty-two-bytes", algorithm=JWT_ALGORITHM)
 
     response = anon_client.get("/api/trackers", headers={"Authorization": f"Bearer {fake}"})
 
@@ -165,3 +165,64 @@ def test_token_of_missing_user_is_rejected(anon_client):
 def test_public_endpoints_need_no_token(anon_client):
     assert anon_client.get("/health").status_code == 200
     assert anon_client.get("/").status_code == 200
+
+
+def test_login_overlong_password_is_unauthorized_instead_of_server_error(anon_client):
+    anon_client.post("/auth/register", json=REGISTER)
+    for password in ("x" * 73, "я" * 40):
+        response = anon_client.post(
+            "/auth/login", data={"username": "anna", "password": password}
+        )
+        assert response.status_code == 401
+        assert response.headers["www-authenticate"] == "Bearer"
+
+
+def test_registration_checks_bcrypt_byte_limit(anon_client):
+    response = anon_client.post("/auth/register", json={**REGISTER, "password": "я" * 37})
+    assert response.status_code == 422
+
+
+def test_register_duplicate_username_ignores_case(anon_client):
+    assert anon_client.post("/auth/register", json=REGISTER).status_code == 201
+    other = {**REGISTER, "email": "second@example.com", "username": "ANNA"}
+    assert anon_client.post("/auth/register", json=other).status_code == 409
+
+
+def test_jwt_requires_expiration_and_valid_database_user_id(anon_client):
+    anon_client.post("/auth/register", json=REGISTER)
+    invalid_payloads = [
+        {"sub": "1"},
+        {"exp": 4102444800},
+        {"sub": "0", "exp": 4102444800},
+        {"sub": "-1", "exp": 4102444800},
+        {"sub": "2147483648", "exp": 4102444800},
+        {"sub": "1" * 5000, "exp": 4102444800},
+        {"sub": "1.0", "exp": 4102444800},
+        {"sub": None, "exp": 4102444800},
+        {"sub": [1], "exp": 4102444800},
+        {"sub": 1, "exp": 4102444800},
+        {"sub": "1", "exp": "invalid"},
+    ]
+    for payload in invalid_payloads:
+        token = jwt.encode(payload, SECRET_KEY, algorithm=JWT_ALGORITHM)
+        response = anon_client.get("/auth/me", headers={"Authorization": f"Bearer {token}"})
+        assert response.status_code == 401, payload
+
+
+def test_existing_token_loses_admin_privileges_immediately(admin_client, test_session):
+    from sqlalchemy import text
+
+    assert admin_client.post("/api/demo/seed").status_code == 200
+    with test_session() as db:
+        db.execute(text("UPDATE users SET role = 'user' WHERE username = 'admin'"))
+        db.commit()
+    assert admin_client.post("/api/demo/seed").status_code == 403
+
+
+def test_deleted_account_token_is_rejected(client, test_session):
+    from sqlalchemy import text
+
+    with test_session() as db:
+        db.execute(text("DELETE FROM users WHERE username = 'user1'"))
+        db.commit()
+    assert client.get("/auth/me").status_code == 401

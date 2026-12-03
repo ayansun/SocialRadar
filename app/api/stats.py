@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -18,3 +19,9 @@ def get_stats(db: Session = Depends(get_db), user: User = Depends(get_current_us
 @router.get("/health", summary="Health check")
 def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@router.get("/ready", summary="Database readiness check")
+def ready(db: Session = Depends(get_db)) -> dict[str, str]:
+    db.execute(text("SELECT 1"))
+    return {"status": "ok", "database": "ok"}

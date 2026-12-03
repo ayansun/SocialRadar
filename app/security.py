@@ -14,7 +14,15 @@ def hash_password(password: str) -> str:
 
 
 def verify_password(password: str, hashed_password: str) -> bool:
-    return bcrypt.checkpw(password.encode("utf-8"), hashed_password.encode("utf-8"))
+    # Login is form input, so it does not pass UserCreate's byte-length
+    # validation. bcrypt rejects (or used to truncate) values over 72 bytes.
+    encoded = password.encode("utf-8")
+    if len(encoded) > 72:
+        return False
+    try:
+        return bcrypt.checkpw(encoded, hashed_password.encode("utf-8"))
+    except ValueError:
+        return False
 
 
 def create_access_token(user_id: int) -> str:
@@ -27,7 +35,18 @@ def create_access_token(user_id: int) -> str:
 def decode_access_token(token: str) -> int | None:
     """Return the user id from a valid token, or None if it is invalid or expired."""
     try:
-        payload = jwt.decode(token, SECRET_KEY, algorithms=[JWT_ALGORITHM])
-        return int(payload["sub"])
-    except (jwt.PyJWTError, KeyError, ValueError):
+        payload = jwt.decode(
+            token, SECRET_KEY, algorithms=[JWT_ALGORITHM],
+            options={"require": ["sub", "exp"]},
+        )
+        subject = payload["sub"]
+        if not isinstance(subject, str) or not subject.isascii() or not subject.isdecimal():
+            return None
+        # Match the PostgreSQL INTEGER primary key and reject malformed IDs
+        # before passing them to a database driver.
+        if len(subject) > 10:
+            return None
+        user_id = int(subject)
+        return user_id if 0 < user_id <= 2_147_483_647 else None
+    except (jwt.PyJWTError, KeyError, TypeError, ValueError, OverflowError):
         return None

@@ -1,0 +1,28 @@
+# Both frontend and API are served by the existing FastAPI app, on one origin.
+# No resource in this Blueprint opts into a paid plan.
+services:
+  - type: web
+    name: socialradar-app
+    runtime: docker
+    plan: free
+    region: frankfurt
+    healthCheckPath: /ready
+    autoDeployTrigger: off
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: socialradar-postgres
+          property: connectionString
+      - key: SECRET_KEY
+        generateValue: true
+      - key: ACCESS_TOKEN_EXPIRE_MINUTES
+        value: "60"
+databases:
+  - name: socialradar-postgres
+    plan: free
+    region: frankfurt
+    databaseName: socialradar
+    user: socialradar
+    ipAllowList: []

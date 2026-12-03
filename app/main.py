@@ -17,7 +17,7 @@ STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
 app = FastAPI(
     title="SocialRadar API",
-    version="0.2.0",
+    version="0.3.0",
     description=(
         "Find potential clients in social media posts.\n\n"
         "Create **trackers** with keywords, add **posts**, and the API creates "
@@ -38,6 +38,17 @@ app = FastAPI(
         {"name": "Other", "description": "Stats, health check, demo data"},
     ],
 )
+
+
+@app.middleware("http")
+async def response_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    # Account details, bearer tokens and private data must not enter a shared cache.
+    if request.url.path.startswith(("/api/", "/auth/")):
+        response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @app.exception_handler(AppError)

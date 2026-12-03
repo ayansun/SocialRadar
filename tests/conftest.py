@@ -1,15 +1,16 @@
 """Shared test setup.
 
-Tests run against a separate PostgreSQL database named like the main one
-plus "_test" (for example `socialradar_test`). It is created automatically,
-and every test starts with empty tables, so tests do not depend on each
-other and the real data is never touched.
+Tests use TEST_DATABASE_URL when supplied (the database must already exist).
+Otherwise a separate local database ending in "_test" is created. A safety
+check rejects the main database and names without the "_test" suffix before
+any destructive statement. Every test starts with empty test tables.
 """
 
 import os
 
 # Must be set before the app is imported: fast password hashing in tests.
 os.environ.setdefault("BCRYPT_ROUNDS", "4")
+os.environ.setdefault("SECRET_KEY", "socialradar-tests-only-key-never-use-in-production")
 
 import pytest
 from fastapi.testclient import TestClient
@@ -23,19 +24,51 @@ from app.database import Base, get_db
 from app.main import app
 
 _main_url = make_url(DATABASE_URL)
-TEST_DB_NAME = f"{_main_url.database}_test"
-TEST_URL = _main_url.set(database=TEST_DB_NAME)
+
+
+def checked_test_url(main_url, explicit_url: str | None = None):
+    """Refuse ambiguous or production destinations before dropping any table."""
+    if not main_url.database:
+        raise pytest.UsageError("DATABASE_URL must include a database name")
+    test_url = (
+        make_url(explicit_url)
+        if explicit_url
+        else main_url.set(database=f"{main_url.database[:58]}_test")
+    )
+    if test_url.get_backend_name() != "postgresql":
+        raise pytest.UsageError("Tests require a PostgreSQL test database")
+    if (
+        not test_url.database
+        or not test_url.database.endswith("_test")
+        or len(test_url.database.encode("utf-8")) > 63
+        or test_url.database == main_url.database
+    ):
+        raise pytest.UsageError(
+            "The test database must differ from DATABASE_URL, end in '_test', and fit 63 bytes"
+        )
+    return test_url
+
+
+TEST_URL = checked_test_url(_main_url, os.getenv("TEST_DATABASE_URL"))
+TEST_DB_NAME = TEST_URL.database
 
 
 def _ensure_test_database() -> None:
+    if os.getenv("TEST_DATABASE_URL"):
+        # Managed hosting often disallows CREATE DATABASE. Use an explicitly
+        # provisioned, disposable test database instead.
+        return
     admin = create_engine(_main_url, isolation_level="AUTOCOMMIT")
-    with admin.connect() as conn:
-        exists = conn.scalar(
-            text("SELECT 1 FROM pg_database WHERE datname = :name"), {"name": TEST_DB_NAME}
-        )
-        if not exists:
-            conn.execute(text(f'CREATE DATABASE "{TEST_DB_NAME}"'))
-    admin.dispose()
+    try:
+        with admin.connect() as conn:
+            exists = conn.scalar(
+                text("SELECT 1 FROM pg_database WHERE datname = :name"), {"name": TEST_DB_NAME}
+            )
+            if not exists:
+                name = admin.dialect.identifier_preparer.quote_identifier(TEST_DB_NAME)
+                conn.execute(text(f"CREATE DATABASE {name}"))
+    finally:
+        admin.dispose()
 
 
 @pytest.fixture(scope="session")

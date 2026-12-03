@@ -10,6 +10,11 @@ services:
       - "5432:5432"
     volumes:
       - socialradar-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d socialradar"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
 
 volumes:
   socialradar-data:
