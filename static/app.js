@@ -13,25 +13,74 @@ const STATUS_NAMES = { new: "New", saved: "Saved", contacted: "Contacted", dismi
 // Button text for moving a lead to a status.
 const STATUS_ACTIONS = { new: "Restore", saved: "Save", contacted: "Mark contacted", dismissed: "Dismiss" };
 
-/** Call the API and return parsed JSON. Throws an Error with a readable message. */
+// ---------------------------------------------------------------------------
+// Session: keep JWTs for this tab. Browsers that block storage can still
+// sign in for the current page. Never persist passwords or tokens in URLs.
+// ---------------------------------------------------------------------------
+
+const TOKEN_KEY = "socialradar_token";
+let sessionToken = null;
+let currentUser = null;
+let sessionVersion = 0;
+const activeRequests = new Set();
+try {
+  sessionToken = sessionStorage.getItem(TOKEN_KEY);
+  // Remove tokens written by the older persistent-storage implementation.
+  localStorage.removeItem(TOKEN_KEY);
+} catch (error) { /* Storage may be blocked; use memory for this page. */ }
+const getToken = () => sessionToken;
+const isAdmin = () => currentUser?.role === "admin";
+
+class SessionChangedError extends Error {
+  constructor() { super(""); this.silent = true; }
+}
+
+function saveToken(token) {
+  sessionToken = token;
+  try {
+    if (token) sessionStorage.setItem(TOKEN_KEY, token);
+    else sessionStorage.removeItem(TOKEN_KEY);
+  } catch (error) { /* The in-memory session still works. */ }
+}
+
+/** Fetch JSON with a deadline, including authentication form requests. */
+async function request(path, config = {}, version = sessionVersion) {
+  const controller = new AbortController();
+  activeRequests.add(controller);
+  const timer = setTimeout(() => controller.abort(), 20000);
+  try {
+    const response = await fetch(path, { ...config, signal: controller.signal, cache: "no-store" });
+    const data = response.status === 204 ? null : await response.json().catch(() => null);
+    if (version !== sessionVersion) throw new SessionChangedError();
+    return { response, data };
+  } catch (error) {
+    if (version !== sessionVersion) throw new SessionChangedError();
+    if (error.silent) throw error;
+    throw new Error(error.name === "AbortError"
+      ? "The server took too long to respond. Please try again."
+      : "Cannot reach the server. Check your connection and try again.");
+  } finally {
+    clearTimeout(timer);
+    activeRequests.delete(controller);
+  }
+}
+
+/** Call the authenticated API and return parsed JSON. */
 async function api(path, options = {}) {
-  const config = { method: options.method || "GET", headers: {} };
+  const token = getToken();
+  if (!token) throw new SessionChangedError();
+  const config = { method: options.method || "GET", headers: { Authorization: `Bearer ${token}` } };
   if (options.body !== undefined) {
     config.headers["Content-Type"] = "application/json";
     config.body = JSON.stringify(options.body);
   }
-
-  let response;
-  try {
-    response = await fetch(path, config);
-  } catch (error) {
-    throw new Error("Cannot reach the server. Is it running?");
+  const { response, data } = await request(path, config);
+  if (response.status === 401) {
+    endSession("Your session has expired. Please log in again.");
+    throw new SessionChangedError();
   }
-
-  if (response.status === 204) return null; // No Content
-
-  const data = await response.json().catch(() => null);
   if (!response.ok) throw new Error(readError(data, response.status));
+  if (response.status !== 204 && data === null) throw new Error("The server returned an unreadable response. Please try again.");
   return data;
 }
 
@@ -85,6 +134,7 @@ function parseList(text) {
 let noticeTimer = null;
 
 function showNotice(text, isError = false) {
+  if (!currentUser) return;
   const notice = $("#notice");
   clearTimeout(noticeTimer);
   notice.textContent = text;
@@ -100,6 +150,15 @@ function clearNotice() {
 
 // --- loading / error / empty states -----------------------------------------
 
+// A slower earlier refresh must not replace the result of a newer one.
+const loadVersions = new Map();
+function beginLoad(name) {
+  const version = (loadVersions.get(name) || 0) + 1;
+  const session = sessionVersion;
+  loadVersions.set(name, version);
+  return () => loadVersions.get(name) === version && sessionVersion === session;
+}
+
 function showLoading(container) {
   // Only on the first load, so the page does not flicker on every refresh.
   if (container.innerHTML === "") {
@@ -108,6 +167,7 @@ function showLoading(container) {
 }
 
 function showLoadError(container, error) {
+  if (error.silent || !currentUser) return;
   container.innerHTML = `<p class="state error">Could not load data<span>${escapeHtml(error.message)}</span></p>`;
 }
 
@@ -143,11 +203,14 @@ function confirmClick(button) {
 
 /** Run an action that changes data, then refresh the current view. */
 async function runAction(action, successMessage) {
+  const version = sessionVersion;
   try {
     const result = await action();
+    if (version !== sessionVersion) return;
     const message = typeof successMessage === "function" ? successMessage(result) : successMessage;
     if (message) showNotice(message);
   } catch (error) {
+    if (error.silent || version !== sessionVersion) return;
     showNotice(error.message, true);
   }
   await refresh();
@@ -231,6 +294,7 @@ function renderMatch(match, withActions) {
 // ---------------------------------------------------------------------------
 
 async function loadDashboard() {
+  const isLatest = beginLoad("loadDashboard");
   const statsBox = $("#dashboard-stats");
   const recentBox = $("#dashboard-recent");
   showLoading(statsBox);
@@ -241,12 +305,14 @@ async function loadDashboard() {
     // The pipeline needs every lead, not only the five recent ones.
     [stats, matches] = await Promise.all([api("/api/stats"), api("/api/matches")]);
   } catch (error) {
+    if (error.silent || !isLatest()) return;
     showLoadError(statsBox, error);
     $("#dashboard-pipeline").innerHTML = "";
     recentBox.innerHTML = "";
     return;
   }
 
+  if (!isLatest()) return;
   $("#dashboard-pipeline").innerHTML = renderPipeline(matches);
 
   statsBox.innerHTML = `
@@ -260,7 +326,7 @@ async function loadDashboard() {
   if (stats.recent_matches.length === 0) {
     recentBox.innerHTML = emptyState(
       "No matches yet",
-      'Create a tracker in <a href="#trackers">Trackers</a>, then import demo posts in <a href="#feed">Feed</a>'
+      'Create a tracker in <a href="#trackers">Trackers</a>, then add a post in <a href="#feed">Feed</a>'
     );
   } else {
     const items = stats.recent_matches.map((match) => renderMatch(match, false)).join("");
@@ -314,12 +380,16 @@ let trackers = []; // last loaded list, used to fill the edit form
 let editingTrackerId = null; // null = the form creates a new tracker
 
 async function loadTrackers() {
+  const isLatest = beginLoad("loadTrackers");
   const box = $("#tracker-list");
   showLoading(box);
 
   try {
-    trackers = await api("/api/trackers");
+    const result = await api("/api/trackers");
+    if (!isLatest()) return;
+    trackers = result;
   } catch (error) {
+    if (error.silent || !isLatest()) return;
     showLoadError(box, error);
     return;
   }
@@ -407,6 +477,7 @@ $("#tracker-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const errorBox = $("#tracker-form-error");
   const submitButton = $("#tracker-submit");
+  if (submitButton.disabled) return;
   const data = readTrackerForm();
   const isEditing = editingTrackerId !== null;
 
@@ -418,6 +489,7 @@ $("#tracker-form").addEventListener("submit", async (event) => {
       await api("/api/trackers", { method: "POST", body: data });
     }
   } catch (error) {
+    if (error.silent) { submitButton.disabled = false; return; }
     // Validation and conflict errors are shown next to the form.
     showFormError(errorBox, error.message);
     submitButton.disabled = false;
@@ -466,16 +538,20 @@ $("#tracker-list").addEventListener("click", async (event) => {
 // ---------------------------------------------------------------------------
 
 async function loadFeed() {
+  const version = sessionVersion;
   await Promise.all([loadTrackerFilter(), loadPosts()]);
+  if (version !== sessionVersion || !currentUser) return;
   await loadMatches();
 }
 
 /** Fill the "Tracker" filter with the current trackers. */
 async function loadTrackerFilter() {
+  const isLatest = beginLoad("loadTrackerFilter");
   const select = $("#filter-tracker");
-  const selected = select.value;
   try {
     const list = await api("/api/trackers");
+    if (!isLatest()) return;
+    const selected = select.value;
     const options = list
       .map((tracker) => `<option value="${tracker.id}">${escapeHtml(tracker.name)}</option>`)
       .join("");
@@ -488,6 +564,7 @@ async function loadTrackerFilter() {
 }
 
 async function loadMatches() {
+  const isLatest = beginLoad("loadMatches");
   const box = $("#feed-list");
   showLoading(box);
 
@@ -501,10 +578,12 @@ async function loadMatches() {
   try {
     matches = await api(`/api/matches?${params}`);
   } catch (error) {
+    if (error.silent || !isLatest()) return;
     showLoadError(box, error);
     return;
   }
 
+  if (!isLatest()) return;
   if (matches.length === 0) {
     const hasFilters = params.toString() !== "";
     box.innerHTML = hasFilters
@@ -520,6 +599,7 @@ async function loadMatches() {
 }
 
 async function loadPosts() {
+  const isLatest = beginLoad("loadPosts");
   const box = $("#post-list");
   showLoading(box);
 
@@ -527,12 +607,16 @@ async function loadPosts() {
   try {
     posts = await api("/api/posts");
   } catch (error) {
+    if (error.silent || !isLatest()) return;
     showLoadError(box, error);
     return;
   }
 
+  if (!isLatest()) return;
   if (posts.length === 0) {
-    box.innerHTML = emptyState("No posts yet", "Import the demo posts or add one manually");
+    box.innerHTML = emptyState("No posts yet", isAdmin()
+      ? "Use the Add a post manually form, or import demo posts"
+      : "Use the Add a post manually form to add your first post");
     return;
   }
 
@@ -545,7 +629,7 @@ async function loadPosts() {
         <td class="text-cell">${escapeHtml(post.text)}</td>
         <td class="meta">${post.source}</td>
         <td class="number">${post.match_count}</td>
-        <td><button type="button" data-action="delete-post" data-id="${post.id}">Delete</button></td>
+        ${isAdmin() ? `<td><button type="button" data-action="delete-post" data-id="${post.id}">Delete</button></td>` : ""}
       </tr>`
     )
     .join("");
@@ -554,7 +638,7 @@ async function loadPosts() {
     <div class="table-wrap">
       <table>
         <thead>
-          <tr><th>Platform</th><th>Author</th><th>Text</th><th>Source</th><th class="number">Matches</th><th></th></tr>
+          <tr><th>Platform</th><th>Author</th><th>Text</th><th>Source</th><th class="number">Matches</th>${isAdmin() ? "<th>Actions</th>" : ""}</tr>
         </thead>
         <tbody>${rows}</tbody>
       </table>
@@ -601,6 +685,9 @@ $("#seed-button").addEventListener("click", async (event) => {
 $("#post-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const errorBox = $("#post-form-error");
+  const submitButton = $("#post-submit");
+  if (submitButton.disabled) return;
+  submitButton.disabled = true;
   const data = {
     platform: $("#post-platform").value,
     author: $("#post-author").value,
@@ -613,8 +700,11 @@ $("#post-form").addEventListener("submit", async (event) => {
   try {
     result = await api("/api/posts", { method: "POST", body: data });
   } catch (error) {
+    if (error.silent) return;
     showFormError(errorBox, error.message);
     return;
+  } finally {
+    submitButton.disabled = false;
   }
 
   showFormError(errorBox, "");
@@ -632,6 +722,7 @@ $("#post-form").addEventListener("submit", async (event) => {
 // ---------------------------------------------------------------------------
 
 async function loadNotifications() {
+  const isLatest = beginLoad("loadNotifications");
   const box = $("#notification-list");
   showLoading(box);
 
@@ -642,9 +733,12 @@ async function loadNotifications() {
   try {
     notifications = await api(`/api/notifications${query}`);
   } catch (error) {
+    if (error.silent || !isLatest()) return;
     showLoadError(box, error);
     return;
   }
+
+  if (!isLatest()) return;
 
   if (notifications.length === 0) {
     box.innerHTML =
@@ -745,20 +839,25 @@ function currentView() {
 
 /** Show the unread count next to "Notifications" in the navigation. */
 async function loadUnreadCount() {
+  const isLatest = beginLoad("loadUnreadCount");
   try {
     const stats = await api("/api/stats");
+    if (!isLatest()) return;
     $("#nav-unread").textContent = stats.notifications_unread > 0 ? stats.notifications_unread : "";
   } catch (error) {
+    if (error.silent || !isLatest()) return;
     $("#nav-unread").textContent = "";
   }
 }
 
 /** Reload the data of the visible view. Called after every action. */
 async function refresh() {
+  if (!currentUser) return;
   await Promise.all([VIEWS[currentView()](), loadUnreadCount()]);
 }
 
 function showView() {
+  if (!currentUser) return;
   const name = currentView();
   document.querySelectorAll(".view").forEach((section) => {
     section.hidden = section.id !== `view-${name}`;
@@ -774,5 +873,163 @@ function showView() {
   refresh();
 }
 
-window.addEventListener("hashchange", showView);
-showView();
+// ---------------------------------------------------------------------------
+// Login / register form
+// ---------------------------------------------------------------------------
+
+let registerMode = false;
+let authBusy = false;
+
+function setAuthMode(register) {
+  registerMode = register;
+  $("#auth-title").textContent = register ? "Create account" : "Log in";
+  $("#auth-submit").textContent = register ? "Create account" : "Log in";
+  $("#auth-switch").textContent = register ? "Have an account? Log in" : "No account? Register";
+  $("#auth-login-label").textContent = register ? "Username" : "Email or username";
+  $("#auth-description").textContent = register
+    ? "Create your account to start finding leads."
+    : "Sign in to manage your trackers and leads.";
+  $("#auth-email-row").hidden = !register;
+  $("#auth-email").disabled = !register;
+  $("#auth-email").required = register;
+  $("#auth-login").maxLength = register ? 50 : 255;
+  $("#auth-login").minLength = register ? 3 : 1;
+  $("#auth-login").pattern = register ? "[A-Za-z0-9_.\\-]+" : ".*";
+  $("#auth-login").title = register ? "Letters, digits, underscores, periods and hyphens" : "Email or username";
+  $("#auth-password").autocomplete = register ? "new-password" : "current-password";
+  $("#auth-password").minLength = register ? 8 : 1;
+  $("#auth-password-hint").hidden = !register;
+  $("#auth-password").value = "";
+  showFormError($("#auth-error"), "");
+}
+
+function showAuthScreen(message = "") {
+  $(".app").hidden = true;
+  $("#auth-screen").hidden = false;
+  $("#auth-password").value = "";
+  $("#auth-status").hidden = true;
+  if (message) showAuthError(message);
+}
+
+function showAuthError(message) {
+  showFormError($("#auth-error"), message);
+}
+
+/** Clear private content before any other account can enter this tab. */
+function endSession(message = "") {
+  sessionVersion += 1;
+  activeRequests.forEach((controller) => controller.abort());
+  saveToken(null);
+  currentUser = null;
+  $(".app").hidden = true;
+  $("#user-name").textContent = "";
+  $("#nav-unread").textContent = "";
+  ["#dashboard-stats", "#dashboard-pipeline", "#dashboard-recent", "#tracker-list",
+    "#feed-list", "#post-list", "#notification-list"].forEach((selector) => { $(selector).replaceChildren(); });
+  trackers = [];
+  resetTrackerForm();
+  $("#post-form").reset();
+  showFormError($("#post-form-error"), "");
+  $("#filter-tracker").innerHTML = '<option value="">All</option>';
+  ["#filter-platform", "#filter-status", "#filter-read"].forEach((selector) => { $(selector).value = ""; });
+  $("#demo-panel").hidden = true;
+  $("#tracker-submit").disabled = false;
+  $("#post-submit").disabled = false;
+  $("#seed-button").disabled = false;
+  $("#seed-button").textContent = "Import demo posts";
+  clearNotice();
+  setAuthMode(false);
+  showAuthScreen(message);
+  $("#auth-login").focus();
+}
+
+/** POST to /auth/login (form data, as OAuth2 requires). */
+async function logIn(login, password) {
+  const { response, data } = await request("/auth/login", {
+    method: "POST",
+    body: new URLSearchParams({ username: login, password }),
+  });
+  if (!response.ok) throw new Error(readError(data, response.status));
+  if (!data || typeof data.access_token !== "string") throw new Error("The server returned an invalid login response.");
+  saveToken(data.access_token);
+}
+
+$("#auth-switch").addEventListener("click", () => {
+  if (authBusy) return;
+  setAuthMode(!registerMode);
+  $(registerMode ? "#auth-email" : "#auth-login").focus();
+});
+
+$("#auth-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (authBusy || !$("#auth-form").reportValidity()) return;
+  const login = $("#auth-login").value.trim();
+  const password = $("#auth-password").value;
+  if (registerMode && new TextEncoder().encode(password).length > 72) {
+    return showAuthError("Password is too long (at most 72 UTF-8 bytes).");
+  }
+  authBusy = true;
+  $("#auth-submit").disabled = true;
+  $("#auth-switch").disabled = true;
+  $("#auth-form").setAttribute("aria-busy", "true");
+  $("#auth-submit").textContent = registerMode ? "Creating account…" : "Logging in…";
+  // Discard any pending bootstrap response before starting a new login.
+  sessionVersion += 1;
+  activeRequests.forEach((controller) => controller.abort());
+  saveToken(null);
+  currentUser = null;
+  showAuthError("");
+  try {
+    if (registerMode) {
+      const { response, data } = await request("/auth/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: $("#auth-email").value.trim(), username: login, password }),
+      });
+      if (!response.ok) throw new Error(readError(data, response.status));
+      // If login fails after successful registration, the user can retry login.
+      setAuthMode(false);
+      $("#auth-status").textContent = "Account created. Signing you in…";
+      $("#auth-status").hidden = false;
+    }
+    await logIn(login, password);
+    await start();
+  } catch (error) {
+    if (!error.silent) showAuthError(error.message);
+  } finally {
+    authBusy = false;
+    $("#auth-submit").disabled = false;
+    $("#auth-switch").disabled = false;
+    $("#auth-form").removeAttribute("aria-busy");
+    $("#auth-submit").textContent = registerMode ? "Create account" : "Log in";
+    $("#auth-status").hidden = true;
+    $("#auth-password").value = "";
+  }
+});
+
+$("#logout").addEventListener("click", () => endSession());
+
+/** Verify the saved token before displaying protected pages or controls. */
+async function start() {
+  if (!getToken()) return showAuthScreen();
+  $("#auth-status").textContent = "Checking your session…";
+  $("#auth-status").hidden = false;
+  const version = sessionVersion;
+  try {
+    currentUser = await api("/auth/me");
+    if (version !== sessionVersion) return;
+  } catch (error) {
+    if (!error.silent) showAuthScreen(error.message);
+    return;
+  }
+  $("#user-name").textContent = isAdmin() ? `${currentUser.username} (admin)` : currentUser.username;
+  $("#demo-panel").hidden = !isAdmin();
+  $("#auth-password").value = "";
+  $("#auth-screen").hidden = true;
+  $(".app").hidden = false;
+  showView();
+}
+
+window.addEventListener("hashchange", () => { if (currentUser) showView(); });
+setAuthMode(false);
+start();

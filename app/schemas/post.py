@@ -46,5 +46,5 @@ class PostResponse(BaseModel):
     source: PostSource = Field(
         description="'demo' marks test data, 'manual' marks posts added via the API"
     )
-    match_count: int = Field(description="Number of trackers this post matched")
+    match_count: int = Field(description="Number of accessible trackers this post matched (all for admins)")
     created_at: datetime

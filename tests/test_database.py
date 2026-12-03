@@ -50,11 +50,11 @@ def test_deleting_tracker_cascades_to_matches_and_notifications(client, db):
     assert _count(db, Post) == 1  # the post itself stays
 
 
-def test_deleting_post_cascades_to_matches_and_notifications(client, db):
-    create_tracker(client)
-    created = create_post(client)
+def test_deleting_post_cascades_to_matches_and_notifications(admin_client, db):
+    create_tracker(admin_client)
+    created = create_post(admin_client)
 
-    assert client.delete(f"/api/posts/{created['post']['id']}").status_code == 204
+    assert admin_client.delete(f"/api/posts/{created['post']['id']}").status_code == 204
     db.expire_all()
     assert _count(db, Match) == 0
     assert _count(db, Notification) == 0
@@ -111,3 +111,40 @@ def test_duplicate_post_returns_409_and_stores_nothing_extra(client, db):
     assert response.status_code == 409
     db.expire_all()
     assert _count(db, Post) == 1
+
+
+@pytest.mark.parametrize("field, value", [("email", "USER1@EXAMPLE.COM"), ("username", "USER1")])
+def test_database_rejects_case_variant_account_identity(client, db, field, value):
+    from app.models import User
+
+    row = {"email": "second@example.com", "username": "second", "hashed_password": "hash"}
+    row[field] = value
+    db.add(User(**row))
+    with pytest.raises(IntegrityError):
+        db.commit()
+
+
+def test_database_rejects_unknown_account_role(db):
+    from app.models import User
+
+    db.add(User(email="invalid@example.com", username="invalid", hashed_password="hash", role="superuser"))
+    with pytest.raises(IntegrityError):
+        db.commit()
+
+
+def test_test_database_guard_refuses_primary_or_ambiguous_destination():
+    from sqlalchemy.engine import make_url
+    from tests.conftest import checked_test_url
+
+    main = make_url("postgresql+psycopg2://user:secret@localhost/socialradar")
+    for destination in (
+        "postgresql+psycopg2://user:secret@localhost/socialradar",
+        "postgresql+psycopg2://user:secret@localhost/production",
+        "sqlite:///disposable_test",
+    ):
+        with pytest.raises(pytest.UsageError):
+            checked_test_url(main, destination)
+    main_test = main.set(database="production_test")
+    with pytest.raises(pytest.UsageError):
+        checked_test_url(main_test, str(main_test))
+    assert checked_test_url(main).database == "socialradar_test"

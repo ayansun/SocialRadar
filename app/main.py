@@ -10,23 +10,27 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.exc import IntegrityError, OperationalError
 
-from app.api import demo, matches, notifications, posts, stats, trackers
+from app.api import auth, demo, matches, notifications, posts, stats, trackers
 from app.errors import AppError
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
 app = FastAPI(
     title="SocialRadar API",
-    version="0.2.0",
+    version="0.3.0",
     description=(
         "Find potential clients in social media posts.\n\n"
         "Create **trackers** with keywords, add **posts**, and the API creates "
         "**matches** (leads) and **notifications** automatically.\n\n"
         "All data is stored in PostgreSQL and survives server restarts. "
         "Posts are added manually or from a demo set; no real Bluesky or "
-        "Threads data is loaded in this version."
+        "Threads data is loaded in this version.\n\n"
+        "**Authentication:** register with `POST /auth/register`, log in with "
+        "`POST /auth/login` and use the token (Authorize button). Trackers, "
+        "leads and notifications are private to their owner; admins see all."
     ),
     openapi_tags=[
+        {"name": "Auth", "description": "Register, log in (JWT), current user"},
         {"name": "Trackers", "description": "Keyword trackers (Workflow 1)"},
         {"name": "Posts", "description": "Post ingestion and matching (Workflow 2)"},
         {"name": "Matches / Leads", "description": "Found leads and their status (Workflow 3)"},
@@ -34,6 +38,17 @@ app = FastAPI(
         {"name": "Other", "description": "Stats, health check, demo data"},
     ],
 )
+
+
+@app.middleware("http")
+async def response_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    # Account details, bearer tokens and private data must not enter a shared cache.
+    if request.url.path.startswith(("/api/", "/auth/")):
+        response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @app.exception_handler(AppError)
@@ -56,6 +71,7 @@ def handle_database_unavailable(request: Request, error: OperationalError) -> JS
     return JSONResponse(status_code=503, content={"detail": "Database is unavailable"})
 
 
+app.include_router(auth.router)
 app.include_router(trackers.router)
 app.include_router(posts.router)
 app.include_router(matches.router)

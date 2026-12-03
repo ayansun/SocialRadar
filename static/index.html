@@ -23,7 +23,31 @@
   </script>
 </head>
 <body>
-<div class="app">
+<!-- ============ LOGIN / REGISTER ============ -->
+<div id="auth-screen" class="auth-screen">
+  <form id="auth-form" class="auth-card" aria-labelledby="auth-title">
+    <p class="auth-brand">SocialRadar</p>
+    <h1 id="auth-title">Log in</h1>
+    <p id="auth-description" class="hint">Sign in to manage your trackers and leads.</p>
+    <p id="auth-status" class="hint" role="status" hidden></p>
+    <label id="auth-email-row" hidden>Email
+      <input id="auth-email" type="email" autocomplete="email" maxlength="255" disabled>
+    </label>
+    <label><span id="auth-login-label">Email or username</span>
+      <input id="auth-login" type="text" autocomplete="username" maxlength="255" required>
+    </label>
+    <label>Password
+      <input id="auth-password" type="password" autocomplete="current-password" aria-describedby="auth-password-hint" required>
+    </label>
+    <p id="auth-password-hint" class="hint" hidden>At least 8 characters; at most 72 UTF-8 bytes.</p>
+    <p id="auth-error" class="auth-error" role="alert" hidden></p>
+    <button id="auth-submit" type="submit">Log in</button>
+    <button id="auth-switch" class="auth-switch" type="button">No account? Register</button>
+  </form>
+</div>
+
+<noscript><p class="state">Enable JavaScript to use SocialRadar.</p></noscript>
+<div class="app" hidden>
 
   <!-- ============ SIDEBAR ============ -->
   <aside class="sidebar">
@@ -63,7 +87,9 @@
     </nav>
 
     <div class="sidebar-foot">
-      <span>Data stored in PostgreSQL</span>
+      <span id="user-name" class="user-name"></span>
+      <button id="logout" class="auth-switch" type="button">Log out</button>
+      <span class="storage-note">Data stored in PostgreSQL</span>
       <a href="/docs">API docs</a>
     </div>
   </aside>
@@ -121,7 +147,7 @@
 
               <label class="check"><input id="tracker-active" type="checkbox" checked> Active</label>
 
-              <p id="tracker-form-error" class="form-error" hidden></p>
+              <p id="tracker-form-error" class="form-error" role="alert" hidden></p>
 
               <div class="form-actions">
                 <button id="tracker-submit" type="submit" class="primary">Create tracker</button>
@@ -172,7 +198,7 @@
         </div>
 
         <aside class="side">
-          <section class="panel">
+          <section id="demo-panel" class="panel" hidden>
             <h2>Demo data</h2>
             <p class="hint">Loads 10 prepared test posts. They are examples written for this project, not real posts from Bluesky or Threads.</p>
             <button id="seed-button" type="button">Import demo posts</button>
@@ -200,10 +226,10 @@
               <label for="post-url">URL</label>
               <input id="post-url" type="url" placeholder="https://bsky.app/profile/…/post/…">
 
-              <p id="post-form-error" class="form-error" hidden></p>
+              <p id="post-form-error" class="form-error" role="alert" hidden></p>
 
               <div class="form-actions">
-                <button type="submit" class="primary">Add post</button>
+                <button id="post-submit" type="submit" class="primary">Add post</button>
               </div>
             </form>
           </section>
@@ -211,7 +237,7 @@
       </div>
 
       <h2>All ingested posts</h2>
-      <p class="hint">Every post received, including those that matched no tracker</p>
+      <p class="hint">Posts are shared by all users. Lead counts reflect the trackers you can access.</p>
       <div id="post-list"></div>
     </section>
 

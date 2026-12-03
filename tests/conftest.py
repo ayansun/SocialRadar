@@ -1,10 +1,16 @@
 """Shared test setup.
 
-Tests run against a separate PostgreSQL database named like the main one
-plus "_test" (for example `socialradar_test`). It is created automatically,
-and every test starts with empty tables, so tests do not depend on each
-other and the real data is never touched.
+Tests use TEST_DATABASE_URL when supplied (the database must already exist).
+Otherwise a separate local database ending in "_test" is created. A safety
+check rejects the main database and names without the "_test" suffix before
+any destructive statement. Every test starts with empty test tables.
 """
+
+import os
+
+# Must be set before the app is imported: fast password hashing in tests.
+os.environ.setdefault("BCRYPT_ROUNDS", "4")
+os.environ.setdefault("SECRET_KEY", "socialradar-tests-only-key-never-use-in-production")
 
 import pytest
 from fastapi.testclient import TestClient
@@ -18,19 +24,51 @@ from app.database import Base, get_db
 from app.main import app
 
 _main_url = make_url(DATABASE_URL)
-TEST_DB_NAME = f"{_main_url.database}_test"
-TEST_URL = _main_url.set(database=TEST_DB_NAME)
+
+
+def checked_test_url(main_url, explicit_url: str | None = None):
+    """Refuse ambiguous or production destinations before dropping any table."""
+    if not main_url.database:
+        raise pytest.UsageError("DATABASE_URL must include a database name")
+    test_url = (
+        make_url(explicit_url)
+        if explicit_url
+        else main_url.set(database=f"{main_url.database[:58]}_test")
+    )
+    if test_url.get_backend_name() != "postgresql":
+        raise pytest.UsageError("Tests require a PostgreSQL test database")
+    if (
+        not test_url.database
+        or not test_url.database.endswith("_test")
+        or len(test_url.database.encode("utf-8")) > 63
+        or test_url.database == main_url.database
+    ):
+        raise pytest.UsageError(
+            "The test database must differ from DATABASE_URL, end in '_test', and fit 63 bytes"
+        )
+    return test_url
+
+
+TEST_URL = checked_test_url(_main_url, os.getenv("TEST_DATABASE_URL"))
+TEST_DB_NAME = TEST_URL.database
 
 
 def _ensure_test_database() -> None:
+    if os.getenv("TEST_DATABASE_URL"):
+        # Managed hosting often disallows CREATE DATABASE. Use an explicitly
+        # provisioned, disposable test database instead.
+        return
     admin = create_engine(_main_url, isolation_level="AUTOCOMMIT")
-    with admin.connect() as conn:
-        exists = conn.scalar(
-            text("SELECT 1 FROM pg_database WHERE datname = :name"), {"name": TEST_DB_NAME}
-        )
-        if not exists:
-            conn.execute(text(f'CREATE DATABASE "{TEST_DB_NAME}"'))
-    admin.dispose()
+    try:
+        with admin.connect() as conn:
+            exists = conn.scalar(
+                text("SELECT 1 FROM pg_database WHERE datname = :name"), {"name": TEST_DB_NAME}
+            )
+            if not exists:
+                name = admin.dialect.identifier_preparer.quote_identifier(TEST_DB_NAME)
+                conn.execute(text(f"CREATE DATABASE {name}"))
+    finally:
+        admin.dispose()
 
 
 @pytest.fixture(scope="session")
@@ -53,7 +91,8 @@ def clean_database(test_engine):
 
 
 @pytest.fixture
-def client(test_engine) -> TestClient:
+def test_session(test_engine):
+    """Use the test database inside the app and give tests a session factory."""
     TestSession = sessionmaker(bind=test_engine, autoflush=False, expire_on_commit=False)
 
     def override_get_db():
@@ -64,8 +103,50 @@ def client(test_engine) -> TestClient:
             db.close()
 
     app.dependency_overrides[get_db] = override_get_db
-    yield TestClient(app)
+    yield TestSession
     app.dependency_overrides.clear()
+
+
+PASSWORD = "password123"
+
+
+@pytest.fixture
+def anon_client(test_session) -> TestClient:
+    """A client that is not logged in."""
+    return TestClient(app)
+
+
+@pytest.fixture
+def make_client(test_session):
+    """Factory: make_client("alice") registers alice, logs her in and returns a
+    client that sends her token with every request."""
+
+    def factory(name: str) -> TestClient:
+        c = TestClient(app)
+        data = {"email": f"{name}@example.com", "username": name, "password": PASSWORD}
+        assert c.post("/auth/register", json=data).status_code == 201
+        login = c.post("/auth/login", data={"username": name, "password": PASSWORD})
+        assert login.status_code == 200, login.text
+        c.headers["Authorization"] = f"Bearer {login.json()['access_token']}"
+        return c
+
+    return factory
+
+
+@pytest.fixture
+def client(make_client) -> TestClient:
+    """A logged-in regular user (most tests use this one)."""
+    return make_client("user1")
+
+
+@pytest.fixture
+def admin_client(make_client, test_session) -> TestClient:
+    """A logged-in admin."""
+    c = make_client("admin")
+    with test_session() as db:
+        db.execute(text("UPDATE users SET role = 'admin' WHERE username = 'admin'"))
+        db.commit()
+    return c
 
 
 # --- helpers used by several test files ------------------------------------

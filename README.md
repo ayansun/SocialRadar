@@ -1,91 +1,113 @@
-# SocialRadar
+# SocialRadar — Assignment 8
 
-SocialRadar is a FastAPI project for Web Programming Fundamentals. It helps freelancers find potential clients by matching social media posts against keyword trackers. Add Bluesky and Threads posts manually or load sample posts with `POST /api/demo/seed`. Data is stored in PostgreSQL and survives server restarts.
+SocialRadar помогает фрилансерам находить потенциальных клиентов: сопоставляет посты с ключевыми словами трекеров, создаёт лиды и уведомления. Существующий проект сохранён: HTML/CSS/JavaScript в `static/`, FastAPI, SQLAlchemy, PostgreSQL и Alembic. Посты добавляются вручную; Bluesky/Threads API не подключены, демонстрационные посты помечены явно.
 
-## Run locally
+## Публикация и сдача
 
-Requirements: Python 3.11+ and PostgreSQL 14+ (or Docker).
+**Приложение онлайн:** [https://socialradar-app-912h.onrender.com/](https://socialradar-app-912h.onrender.com/)
 
-```
-# 1. Start PostgreSQL (Docker). Without Docker, create an empty database
-#    named "socialradar" in your own PostgreSQL instead.
-docker compose up -d
+Публикация подтверждена 3 декабря 2026 года: Render **Live**, `/ready` проверил PostgreSQL, онлайн прошли регистрация/login/JWT, workflow трекер → пост → лид → уведомление и проверки прав второго пользователя. Интерфейс и FastAPI опубликованы вместе, база — отдельный Render PostgreSQL. Секреты генерируются и хранятся в окружении Render.
 
-# 2. Install dependencies
+Бесплатная база действует **до 2 января 2027 года**. Web service может засыпать; первый запрос после простоя бывает медленным. Платные ресурсы не подключались.
+
+- [Полный перевод Assignment 8 и список требований](docs/ASSIGNMENT_8_RU.md).
+- [Развёртывание и проверка перед сдачей](docs/DEPLOYMENT_RU.md).
+- Сдаётся **одна ссылка на общий репозиторий команды**: https://github.com/ayansun/SocialRadar.
+- Перед сдачей откройте ссылку на приложение, зарегистрируйте собственную учётную запись и выполните демонстрационный сценарий из инструкции.
+
+## Быстрый запуск
+
+Нужны Python 3.13 и Docker с PostgreSQL 16 (либо свой PostgreSQL).
+
+```sh
+docker compose up -d --wait
 python3 -m venv .venv
-source .venv/bin/activate          # Windows: .venv\Scripts\activate
-python -m pip install -r requirements.txt
-
-# 3. Configure the database connection
-cp .env.example .env               # edit DATABASE_URL if your login/password differ
-
-# 4. Create the tables from the migrations
-alembic upgrade head
-
-# 5. Start the server
-python -m uvicorn app.main:app
+source .venv/bin/activate
+python -m pip install -r requirements.lock
+cp .env.example .env
+# В .env укажите DATABASE_URL и случайный SECRET_KEY.
+python -m alembic upgrade head
+python -m uvicorn app.main:app --reload
 ```
 
-The same server hosts the [web app](http://127.0.0.1:8000/) and [Swagger UI](http://127.0.0.1:8000/docs).
+Откройте http://127.0.0.1:8000/. Swagger: http://127.0.0.1:8000/docs. Проверка процесса: `/health`; проверка соединения с PostgreSQL: `/ready` (при недоступной базе — 503).
 
-`DATABASE_URL` format: `postgresql+psycopg2://USER:PASSWORD@HOST:PORT/DATABASE`.
+Frontend и backend обслуживаются одним FastAPI на одном домене. Запросы используют относительные URL: отдельная сборка frontend и настройка CORS не нужны. На Render публикуются интерфейс и API вместе, PostgreSQL — отдельным управляемым сервисом.
 
-## Database
+## Регистрация, JWT и права Assignment 7
 
-| Table | Purpose | Key constraints |
+За основу взята существующая ветка `auth-jwt` (`d5d4019`), а не новая схема прав.
+
+1. Зарегистрируйтесь через интерфейс (`email`, `username`, пароль от 8 символов, не более 72 байт UTF-8). Новая учётная запись всегда получает роль `user`.
+2. Войдите по email или username. JWT отправляется в `Authorization: Bearer <token>` при запросах к API. Токен хранится в пределах вкладки (`sessionStorage`, с резервным хранением в памяти).
+3. Выход или ответ 401 удаляет токен и приватные данные из интерфейса. После истечения токена нужно войти снова.
+
+| Ресурс | Пользователь | Администратор |
 |---|---|---|
-| `trackers` | Keyword searches | name unique (case-insensitive); keywords and platforms not empty |
-| `posts` | Social media posts | `(platform, external_id)` unique; platform and source restricted to known values |
-| `matches` | A tracker found a post (a lead) | FK to trackers and posts (`ON DELETE CASCADE`); `(tracker_id, post_id)` unique; status restricted to `new/saved/contacted/dismissed` |
-| `notifications` | One per new match | FK to matches (`ON DELETE CASCADE`) |
+| Трекеры | Просмотр/изменение/удаление собственных | Все |
+| Лиды и уведомления | Только связанные с собственными трекерами | Все |
+| Статистика и счётчики совпадений | Только доступные пользователю лиды | Все |
+| Общие посты | Просмотр и добавление | Также удаление |
+| Импорт demo | Запрещён (403) | Разрешён |
 
-Relationships (one-to-many): `Tracker -> Matches`, `Post -> Matches`, `Match -> Notifications`. Deleting a tracker or a post removes its matches and their notifications.
+Без JWT защищённые запросы возвращают 401; обращение к существующему чужому приватному объекту — 403. Скрытие кнопок в UI дополняет серверную проверку прав. Счётчики `match_count` и фильтр `has_matches` не раскрывают чужие лиды. Имена трекеров по прежнему уникальны для всего приложения без учёта регистра.
 
-Schema changes are managed with Alembic (`alembic/versions/`). After changing a model run `alembic revision --autogenerate -m "description"` and then `alembic upgrade head`. To rebuild the schema from scratch: `alembic downgrade base && alembic upgrade head`.
+Назначение администратора доступно только оператору с доступом к backend и базе:
 
-## Workflows
+```sh
+python -m app.create_admin registered-user@example.com
+```
 
-1. **Manage trackers.** Create, edit, pause, or delete a tracker. Each tracker has a unique name, at least one keyword, and at least one platform. Creating or editing a tracker rechecks stored posts.
-2. **Match posts.** The service checks active trackers for the post's platform. It matches phrases without regard to case, skips posts with excluded phrases, and creates one lead and one notification per matching tracker. Reusing an `external_id` on the same platform returns HTTP 409.
-3. **Work through leads.** A new lead can be saved or dismissed. A saved lead can be marked as contacted or dismissed, a contacted lead can be dismissed, and a dismissed lead can be restored to new. Notifications can be marked as read or unread. Deleting a tracker or post removes its leads and their notifications.
+Не публикуйте пароли администратора и JWT в README. В API: `POST /auth/register` принимает JSON; `POST /auth/login` принимает form-поля `username` и `password`; `GET /auth/me` возвращает текущую учётную запись. В Swagger используйте **Authorize**.
 
-## Project structure
+## Основные workflows
 
-- [`app/main.py`](app/main.py) configures FastAPI, registers routers, and handles application errors.
-- [`app/api/`](app/api/) defines routes, [`app/schemas/`](app/schemas/) defines Pydantic models, and [`app/services/`](app/services/) implements business rules.
-- [`app/models/`](app/models) defines the SQLAlchemy tables, [`app/database.py`](app/database.py) creates the engine and the per-request session (`get_db`), and [`app/config.py`](app/config.py) reads `DATABASE_URL` from the environment. [`alembic/`](alembic) holds the migrations.
-- [`static/`](static/) contains the HTML, CSS, and JavaScript interface. [`tests/`](tests/) contains API tests.
+1. **Трекеры:** создать название, ключевые/исключённые фразы и платформы; редактировать, приостанавливать, удалять. При изменении проверяются уже сохранённые посты.
+2. **Посты и совпадения:** добавить пост; активные трекеры всех пользователей проверяются без учёта регистра. Исключённые фразы блокируют совпадение. Повтор `(platform, external_id)` возвращает 409. Создаются лид и уведомление, но ответ содержит только доступные вызывающему пользователю данные.
+3. **Лиды:** `new → saved/dismissed`, `saved → contacted/dismissed`, `contacted → dismissed`, `dismissed → new`. Недопустимый переход возвращает 409. Уведомления можно отметить прочитанными и удалить. Удаление трекера или поста каскадно удаляет связанные лиды и уведомления.
 
-## Test the API
+Ошибки 401/403/409/422/503 и сетевые ошибки выводятся в интерфейсе; пароль хранится только как bcrypt-хеш. Ввод пользователя экранируется при отображении.
 
-Open [Swagger UI](http://127.0.0.1:8000/docs) on a fresh server. Expand a route, select **Try it out**, and use **Execute** to send the request.
+## Данные и миграции
 
-1. Send this body to `POST /api/trackers`. Expect **201** and save the tracker ID. Try it again with `"keywords": []` to see **422**.
+Таблицы: `users`, `trackers`, `posts`, `matches`, `notifications`. Данные сохраняются в PostgreSQL; локальный Docker использует именованный том. Перезапуск приложения не удаляет данные. Не используйте `docker compose down -v`, если хотите сохранить локальную базу.
 
-   ```json
-   {
-     "name": "Website Leads",
-     "keywords": ["нужен сайт"],
-     "excluded_keywords": ["бесплатно"],
-     "platforms": ["bluesky"]
-   }
-   ```
+Миграции применяются командой `python -m alembic upgrade head`; исторические миграции сохранены. Новая миграция добавляет уникальные индексы email/username без учёта регистра и ограничение роли `user/admin`. Если в существующей базе уже есть аккаунты, различающиеся только регистром, миграция остановится: владельцу нужно разрешить конфликт вручную после резервного копирования. Автоматического удаления данных нет. Старые трекеры без `owner_id` остаются доступны администратору.
 
-2. Send this body to `POST /api/posts`. Expect **201**, `matches_created: 1`, and `notifications_created: 1`.
+## Переменные окружения
 
-   ```json
-   {
-     "platform": "bluesky",
-     "external_id": "demo-001",
-     "author": "demo.author",
-     "text": "Мне НУЖЕН САЙТ для магазина",
-     "url": "https://example.com/posts/demo-001"
-   }
-   ```
+| Переменная | Назначение |
+|---|---|
+| `DATABASE_URL` | PostgreSQL URL. Поддерживаются `postgres://`, `postgresql://`, `postgresql+psycopg2://`; параметры SSL сохраняются |
+| `SECRET_KEY` | Случайный секрет для подписи JWT; в production минимум 32 байта |
+| `ENVIRONMENT` | `development` локально; `production` на хостинге |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | Срок JWT, по умолчанию 60 минут |
+| `BCRYPT_ROUNDS` | По умолчанию 12; в production минимум 12; в тестах 4 |
+| `PORT` | Порт HTTP для `scripts/start.sh`, по умолчанию 8000 |
+| `TEST_DATABASE_URL` | Необязательная отдельная PostgreSQL-база с суффиксом `_test` |
 
-3. Call `GET /api/matches` with the `tracker_id` query parameter and copy the new lead's ID. Use it in `PATCH /api/matches/{match_id}/status`. Sending `{"status":"contacted"}` immediately returns **409**. Sending `{"status":"saved"}` and then `{"status":"contacted"}` returns **200** for each request.
-4. Call `DELETE /api/trackers/{tracker_id}`. Expect **204**. Call `GET /api/matches` and `GET /api/notifications` with empty filters to see empty lists. The post still appears in `GET /api/posts`. Calling `GET /api/trackers/{tracker_id}` for the deleted tracker returns **404**.
+Секреты задаются в `.env` локально и в настройках окружения хостинга. `.env` исключён из Git и образа Docker. Если когда-либо публиковались реальные секреты, их нужно заменить: удаление файла из текущего коммита не удаляет историю.
 
-With the virtual environment active and PostgreSQL running, run the automated suite with `python -m pytest -q`. Tests use a separate database called `socialradar_test` (created automatically), so your real data is not touched. Expected result is **70 passed**.
+## Проверки
 
-To check persistence, create a tracker, stop the server, start it again, and call `GET /api/trackers`: the tracker is still there.
+```sh
+python -m pytest -q
+python -m alembic check
+node --check static/app.js
+docker build -t socialradar:assignment8 .
+```
+
+Тесты используют отдельную базу `<имя>_test`, создаваемую автоматически локально. При `TEST_DATABASE_URL` база должна уже существовать. Перед очисткой проверяется, что имя отличается от основной базы и заканчивается на `_test`. Не направляйте тесты на рабочие данные.
+
+GitHub Actions запускает тесты с PostgreSQL 16, проверяет миграции и JavaScript. Проверенные версии зависимостей зафиксированы в `requirements.lock`, исходные диапазоны оставлены в `requirements.txt`.
+
+Результаты проверки и оставшиеся ограничения описаны в [docs/VERIFICATION_RU.md](docs/VERIFICATION_RU.md).
+
+## Структура
+
+- `app/api/` — маршруты, `app/services/` — бизнес-логика и проверка владельца.
+- `app/models/`, `app/database.py`, `alembic/` — PostgreSQL и миграции.
+- `app/security.py`, `app/dependencies.py` — bcrypt, JWT, аутентификация и роли.
+- `static/` — существующий frontend с формами регистрации/входа и основными действиями.
+- `tests/` — API, интеграционные сценарии, права и настройки запуска.
+- `Dockerfile`, `render.yaml`, `scripts/start.sh` — сборка, бесплатный план Render и миграции перед запуском.
