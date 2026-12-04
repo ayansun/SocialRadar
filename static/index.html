@@ -163,8 +163,23 @@
     <section id="view-feed" class="view" hidden>
       <header class="page-head">
         <h1>Feed</h1>
-        <p>Posts that matched a tracker, each one a potential lead</p>
+        <p>Search real Bluesky posts and review your matched leads</p>
       </header>
+      <section class="panel bluesky-search" aria-labelledby="bluesky-title">
+        <h2 id="bluesky-title">Live Bluesky search</h2>
+        <p class="hint" id="bluesky-help">Search public posts from Bluesky. Results are a live preview and are not saved to your trackers.</p>
+        <form id="bluesky-search-form">
+          <div class="field">
+            <label for="bluesky-query">Keyword</label>
+            <input id="bluesky-query" type="text" maxlength="300" required placeholder="Python" aria-describedby="bluesky-help">
+          </div>
+          <button id="bluesky-search-submit" type="submit" class="primary">Search Bluesky</button>
+        </form>
+        <p id="bluesky-search-error" class="form-error" role="alert" hidden></p>
+        <p id="bluesky-search-status" class="hint" role="status"></p>
+        <div id="bluesky-search-results"></div>
+      </section>
+      <h2>Matched leads</h2>
       <div class="two-columns">
         <div>
           <div class="toolbar">

@@ -360,6 +360,31 @@ h2 + .hint {
   padding: 20px;
 }
 
+.bluesky-search form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.bluesky-search .field {
+  flex: 1 1 200px;
+}
+
+.bluesky-search label {
+  margin-top: 0;
+}
+
+#bluesky-search-status:not(:empty),
+#bluesky-search-results:not(:empty) {
+  margin-top: 16px;
+}
+
+#bluesky-search-results .post-text {
+  white-space: pre-wrap;
+}
+
 #view-notifications .toolbar,
 #notification-list {
   max-width: 800px;
