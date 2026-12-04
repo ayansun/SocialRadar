@@ -10,21 +10,22 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.exc import IntegrityError, OperationalError
 
-from app.api import auth, demo, matches, notifications, posts, stats, trackers
+from app.api import auth, bluesky, demo, matches, notifications, posts, stats, trackers
 from app.errors import AppError
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
 app = FastAPI(
     title="SocialRadar API",
-    version="0.3.0",
+    version="0.4.0",
     description=(
         "Find potential clients in social media posts.\n\n"
         "Create **trackers** with keywords, add **posts**, and the API creates "
         "**matches** (leads) and **notifications** automatically.\n\n"
         "All data is stored in PostgreSQL and survives server restarts. "
-        "Posts are added manually or from a demo set; no real Bluesky or "
-        "Threads data is loaded in this version.\n\n"
+        "Search real public Bluesky posts through the official AppView API. "
+        "Search results are live previews; stored posts are added manually "
+        "or from a clearly labelled demo set. Threads has no live integration.\n\n"
         "**Authentication:** register with `POST /auth/register`, log in with "
         "`POST /auth/login` and use the token (Authorize button). Trackers, "
         "leads and notifications are private to their owner; admins see all."
@@ -33,6 +34,7 @@ app = FastAPI(
         {"name": "Auth", "description": "Register, log in (JWT), current user"},
         {"name": "Trackers", "description": "Keyword trackers (Workflow 1)"},
         {"name": "Posts", "description": "Post ingestion and matching (Workflow 2)"},
+        {"name": "Bluesky", "description": "Live public post search (JWT required)"},
         {"name": "Matches / Leads", "description": "Found leads and their status (Workflow 3)"},
         {"name": "Notifications", "description": "Created automatically for each new match"},
         {"name": "Other", "description": "Stats, health check, demo data"},
@@ -72,6 +74,7 @@ def handle_database_unavailable(request: Request, error: OperationalError) -> JS
 
 
 app.include_router(auth.router)
+app.include_router(bluesky.router)
 app.include_router(trackers.router)
 app.include_router(posts.router)
 app.include_router(matches.router)

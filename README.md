@@ -1,6 +1,22 @@
 # SocialRadar — Assignment 8
 
-SocialRadar помогает фрилансерам находить потенциальных клиентов: сопоставляет посты с ключевыми словами трекеров, создаёт лиды и уведомления. Существующий проект сохранён: HTML/CSS/JavaScript в `static/`, FastAPI, SQLAlchemy, PostgreSQL и Alembic. Посты добавляются вручную; Bluesky/Threads API не подключены, демонстрационные посты помечены явно.
+SocialRadar помогает фрилансерам находить потенциальных клиентов: сопоставляет посты с ключевыми словами трекеров, создаёт лиды и уведомления. Существующий проект сохранён: HTML/CSS/JavaScript в `static/`, FastAPI, SQLAlchemy, PostgreSQL и Alembic. Во вкладке **Feed → Live Bluesky search** доступен поиск реальных публичных постов через официальный Bluesky AppView API. Поиск показывает автора, текст, дату, счётчики и ссылку на оригинал; результаты не сохраняются в трекеры автоматически. Сохранённые посты добавляются вручную, демонстрационные посты помечены явно. Threads API не подключён.
+
+### Реальный поиск Bluesky — демонстрация
+
+1. Откройте сайт, зарегистрируйтесь или войдите в существующий аккаунт.
+2. Выберите **Feed**, в **Live Bluesky search** введите `Python`, `OpenAI` или `Kazakhstan` и нажмите **Search Bluesky**.
+3. Откройте **Original post on Bluesky** у результата: это настоящая публикация.
+
+Frontend отправляет JWT только своему FastAPI: `GET /api/bluesky/search?q=Python&limit=20`. Сервис вызывает `https://api.bsky.app/xrpc/app.bsky.feed.searchPosts` с `sort=latest`; секреты и JWT SocialRadar туда не передаются. Официальные AppView-хосты описаны в [документации Bluesky](https://github.com/bluesky-social/bsky-docs/blob/main/docs/advanced-guides/rate-limits.md), схема поиска — в [официальной OpenAPI](https://endpoints.bsky.app/openapi.bluesky-app.json). Проверка 4 декабря 2026: прямой AppView отвечает 200 без ключа, `public.api.bsky.app` для поиска возвращает 403, поэтому используется `api.bsky.app`.
+
+Без JWT поиск отвечает 401; пустой/слишком длинный запрос — 422; лимит Bluesky — 429; ошибка внешнего API — 502; таймаут — 504. Соединение ограничено 4 секундами, ожидание ответа — 10. При недоступности API интерфейс показывает ошибку без подмены данных. Доступность публичного поиска зависит от Bluesky.
+
+Реальная HTTP-проверка (создаёт одну обычную тестовую учётную запись, не выводит пароль или токен):
+
+```bash
+python scripts/bluesky_smoke_test.py https://socialradar-app-912h.onrender.com
+```
 
 ## Публикация и сдача
 

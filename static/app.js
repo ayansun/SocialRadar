@@ -537,6 +537,68 @@ $("#tracker-list").addEventListener("click", async (event) => {
 // Feed
 // ---------------------------------------------------------------------------
 
+/** Render public post data as escaped text, with a link to the original. */
+function renderBlueskyPost(post) {
+  const name = post.display_name || post.author;
+  const handle = post.display_name ? `<span class="meta">@${escapeHtml(post.author)}</span>` : "";
+  const time = post.created_at ? `<span class="time">${escapeHtml(formatTime(post.created_at))}</span>` : "";
+  const original = typeof post.url === "string" && post.url.startsWith("https://bsky.app/profile/")
+    ? `<a href="${escapeHtml(post.url)}" target="_blank" rel="noopener noreferrer">Original post on Bluesky</a>`
+    : "";
+  return `<li>
+    <div class="row-head">
+      <span class="author">${escapeHtml(name)}</span>${handle}${time}
+    </div>
+    <p class="post-text">${escapeHtml(post.text)}</p>
+    <p class="meta">${escapeHtml(post.like_count)} likes · ${escapeHtml(post.repost_count)} reposts · ${escapeHtml(post.reply_count)} replies</p>
+    <div class="actions actions-bare">${original}</div>
+  </li>`;
+}
+
+$("#bluesky-search-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const button = $("#bluesky-search-submit");
+  const errorBox = $("#bluesky-search-error");
+  const statusBox = $("#bluesky-search-status");
+  const resultsBox = $("#bluesky-search-results");
+  if (button.disabled || !currentUser || !form.reportValidity()) return;
+  const query = $("#bluesky-query").value.trim();
+  if (!query) {
+    showFormError(errorBox, "Enter a keyword to search Bluesky.");
+    $("#bluesky-query").focus();
+    return;
+  }
+  const isLatest = beginLoad("blueskySearch");
+  showFormError(errorBox, "");
+  resultsBox.replaceChildren();
+  statusBox.textContent = "Searching public Bluesky posts…";
+  button.disabled = true;
+  button.textContent = "Searching…";
+  form.setAttribute("aria-busy", "true");
+  try {
+    const params = new URLSearchParams({ q: query, limit: "20" });
+    const result = await api(`/api/bluesky/search?${params}`);
+    if (!isLatest()) return;
+    statusBox.textContent = result.posts.length
+      ? `${result.posts.length} public ${result.posts.length === 1 ? "post" : "posts"} from Bluesky for “${result.query}”.`
+      : `No public posts found for “${result.query}”. Try another keyword.`;
+    if (result.posts.length) {
+      resultsBox.innerHTML = `<ul class="list">${result.posts.map(renderBlueskyPost).join("")}</ul>`;
+    }
+  } catch (error) {
+    if (error.silent || !isLatest()) return;
+    statusBox.textContent = "";
+    showFormError(errorBox, error.message);
+  } finally {
+    if (isLatest()) {
+      button.disabled = false;
+      button.textContent = "Search Bluesky";
+      form.removeAttribute("aria-busy");
+    }
+  }
+});
+
 async function loadFeed() {
   const version = sessionVersion;
   await Promise.all([loadTrackerFilter(), loadPosts()]);
@@ -925,9 +987,15 @@ function endSession(message = "") {
   $("#user-name").textContent = "";
   $("#nav-unread").textContent = "";
   ["#dashboard-stats", "#dashboard-pipeline", "#dashboard-recent", "#tracker-list",
-    "#feed-list", "#post-list", "#notification-list"].forEach((selector) => { $(selector).replaceChildren(); });
+    "#feed-list", "#post-list", "#notification-list", "#bluesky-search-results"].forEach((selector) => { $(selector).replaceChildren(); });
   trackers = [];
   resetTrackerForm();
+  $("#bluesky-search-form").reset();
+  $("#bluesky-search-form").removeAttribute("aria-busy");
+  $("#bluesky-search-submit").disabled = false;
+  $("#bluesky-search-submit").textContent = "Search Bluesky";
+  $("#bluesky-search-status").textContent = "";
+  showFormError($("#bluesky-search-error"), "");
   $("#post-form").reset();
   showFormError($("#post-form-error"), "");
   $("#filter-tracker").innerHTML = '<option value="">All</option>';
