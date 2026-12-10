@@ -1,0 +1,49 @@
+name: Find new client requests
+on:
+  schedule:
+    - cron: '7,17,27,37,47,57 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: bluesky-monitoring
+  cancel-in-progress: false
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Scan due trackers on the application server
+        env:
+          APP_URL: ${{ vars.SOCIALRADAR_URL }}
+          MONITOR_JOB_TOKEN: ${{ secrets.MONITOR_JOB_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import json, os, sys, time, urllib.request, urllib.error
+          from urllib.parse import urlsplit
+          url = os.environ.get('APP_URL', '').rstrip('/')
+          token = os.environ.get('MONITOR_JOB_TOKEN', '')
+          parsed = urlsplit(url)
+          if parsed.scheme != 'https' or not parsed.netloc or parsed.username or parsed.password or parsed.query or parsed.fragment or len(token) < 32:
+              sys.exit('Set SOCIALRADAR_URL (HTTPS application origin) and MONITOR_JOB_TOKEN before enabling monitoring')
+          ready = False
+          for attempt in range(8):
+              try:
+                  with urllib.request.urlopen(url + '/ready', timeout=20) as response:
+                      if json.load(response).get('database') == 'ok':
+                          ready = True
+                          break
+              except (OSError, ValueError):
+                  time.sleep(5)
+          if not ready:
+              sys.exit('Application or database did not become ready')
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs): return None
+          request = urllib.request.Request(url + '/api/internal/monitor/tick', method='POST',
+              headers={'Authorization': 'Bearer ' + token})
+          with urllib.request.build_opener(NoRedirect).open(request, timeout=120) as response:
+              result = json.load(response)
+          print({key: result.get(key) for key in ('status', 'processed', 'failed')})
+          if result.get('failed'):
+              sys.exit('One or more trackers failed; check monitoring status in the app')
+          PY
