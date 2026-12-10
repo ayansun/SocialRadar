@@ -2,7 +2,7 @@
 import json
 import httpx
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import select
 from app import config
 from app.models import AssistantUsage
 from app.services import assistant_service

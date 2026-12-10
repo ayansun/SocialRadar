@@ -17,7 +17,7 @@ STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
 app = FastAPI(
     title="SocialRadar API",
-    version="0.8.0",
+    version="0.8.1",
     description=(
         "Find potential clients in social media posts.\n\n"
         "Describe your service to Gemini, review **tracker** keywords, then discover "
