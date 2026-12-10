@@ -1,6 +1,5 @@
 """72-hour discovery, ownership, publication dates and deduplication."""
 from datetime import timedelta
-import pytest
 from sqlalchemy import func, select
 from app.models import Notification, Post
 from app.models.mixins import utcnow
