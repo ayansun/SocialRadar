@@ -555,7 +555,7 @@ function renderTracker(tracker) {
       <p class="hint">${tracker.request_only ? "Explicit client requests only" : "Stored matches may include general keyword mentions"}. Last search: ${tracker.last_scanned_at ? formatTime(tracker.last_scanned_at) : "not run yet"}.</p>
       <p class="hint">72-hour window · up to 100 results per phrase · 3 phrases · 60-second cooldown.</p>
       <div class="actions">
-        ${tracker.is_active && tracker.platforms.includes("bluesky") ? `<button type="button" class="primary" data-action="scan-tracker" data-id="${tracker.id}">Find client requests</button>` : ""}
+        ${tracker.is_active && tracker.platforms.includes("bluesky") ? `<button type="button" class="primary" data-action="discover-tracker" data-id="${tracker.id}">Find client requests</button>` : ""}
         <button type="button" data-action="edit-tracker" data-id="${tracker.id}">Edit</button>
         <button type="button" data-action="toggle-tracker" data-id="${tracker.id}">${tracker.is_active ? "Pause" : "Activate"}</button>
         <button type="button" data-action="delete-tracker" data-id="${tracker.id}">Delete</button>
@@ -573,7 +573,6 @@ function readTrackerForm() {
     excluded_keywords: parseList($("#tracker-excluded").value),
     platforms: platforms,
     is_active: $("#tracker-active").checked,
-    monitoring_enabled: false,
     request_only: $("#tracker-request-only").checked,
   };
 }
@@ -644,7 +643,7 @@ $("#tracker-list").addEventListener("click", async (event) => {
   const tracker = trackers.find((item) => item.id === id);
   if (!tracker) return;
 
-  if (button.dataset.action === "scan-tracker") {
+  if (button.dataset.action === "discover-tracker") {
     await runDiscovery(id, button);
     return;
   }
