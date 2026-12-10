@@ -6,7 +6,7 @@ from app.dependencies import get_current_user
 from app.models import User
 from app.api.responses import CONFLICT, NOT_FOUND
 from app.schemas.common import Platform
-from app.schemas.scan import DiscoveryResponse, ScanResponse
+from app.schemas.discovery import DiscoveryResponse
 from app.schemas.tracker import TrackerCreate, TrackerResponse, TrackerUpdate
 from app.services import tracker_service
 
@@ -81,13 +81,6 @@ def delete_tracker(
     tracker_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)
 ):
     tracker_service.delete_tracker(db, user, tracker_id)
-
-
-@router.post("/{tracker_id}/scan", response_model=ScanResponse,
-             summary="Scan Bluesky for this tracker (up to 3 keywords, 20 results each)")
-def scan_tracker(tracker_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    from app.services.scan_service import scan_tracker as scan
-    return scan(db, user, tracker_id)
 
 
 @router.post("/{tracker_id}/discover", response_model=DiscoveryResponse,

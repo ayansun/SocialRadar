@@ -56,7 +56,6 @@ class TrackerCreate(BaseModel):
     )
     platforms: list[Platform]
     is_active: bool = True
-    monitoring_enabled: bool = False
     request_only: bool = False
 
     model_config = ConfigDict(
@@ -105,7 +104,6 @@ class TrackerUpdate(BaseModel):
     excluded_keywords: list[str] | None = Field(default=None, max_length=MAX_KEYWORDS)
     platforms: list[Platform] | None = None
     is_active: bool | None = None
-    monitoring_enabled: bool | None = None
     request_only: bool | None = None
 
     model_config = ConfigDict(
@@ -146,13 +144,6 @@ class TrackerUpdate(BaseModel):
 
 class TrackerResponse(BaseModel):
     request_only: bool
-    monitoring_enabled: bool
-    monitoring_started_at: datetime | None = None
-    monitoring_watermark: datetime | None = None
-    monitoring_next_run_at: datetime | None = None
-    monitoring_last_attempt_at: datetime | None = None
-    monitoring_last_error: str | None = None
-    monitoring_last_summary: dict | None = None
     last_scanned_at: datetime | None = None
     id: int
     name: str

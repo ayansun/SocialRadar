@@ -7,4 +7,4 @@ from app.models.tracker import Tracker
 from app.models.user import User
 from app.models.assistant_usage import AssistantUsage
 
-__all__ = ["Match", "Notification", "Post", "Tracker", "User"]
+__all__ = ["Match", "Notification", "Post", "Tracker", "User", "AssistantUsage"]

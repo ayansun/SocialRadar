@@ -4,19 +4,35 @@ from datetime import timedelta, timezone
 from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
-from app.errors import ConflictError
-from app.models import Post
+from app.errors import BusinessRuleError, ConflictError, NotFoundError
+from app.models import Post, Tracker
 from app.models.mixins import utcnow
 from app.schemas.post import PostCreate
 from app.services import bluesky_service, matching_service
-from app.services.scan_service import _tracker
+from app.services.common import ensure_access
 
 MAX_QUERIES = 3
 RESULTS_PER_QUERY = 100
+COOLDOWN_SECONDS = 60
+
+
+def _get_tracker(db, user, tracker_id, *, lock=False):
+    query = select(Tracker).where(Tracker.id == tracker_id).execution_options(populate_existing=True)
+    if lock:
+        query = query.with_for_update()
+    tracker = db.scalar(query)
+    if tracker is None:
+        raise NotFoundError("Tracker not found")
+    ensure_access(user, tracker.owner_id)
+    if not tracker.is_active or "bluesky" not in tracker.platforms:
+        raise BusinessRuleError("Activate a Bluesky tracker before searching")
+    if tracker.last_scanned_at and utcnow() - tracker.last_scanned_at < timedelta(seconds=COOLDOWN_SECONDS):
+        raise ConflictError("Please wait 60 seconds between successful searches of this tracker")
+    return tracker
 
 
 def discover_requests(db, user, tracker_id):
-    tracker = _tracker(db, user, tracker_id)
+    tracker = _get_tracker(db, user, tracker_id)
     settings = (list(tracker.keywords), list(tracker.excluded_keywords), tracker.updated_at)
     queries = settings[0][:MAX_QUERIES]
     until = utcnow()
@@ -27,7 +43,7 @@ def discover_requests(db, user, tracker_id):
     with ThreadPoolExecutor(max_workers=3) as executor:
         pages = list(executor.map(search, queries))
     previews = {post.uri: post for page in pages for post in page.posts}
-    tracker = _tracker(db, user, tracker_id, lock=True)
+    tracker = _get_tracker(db, user, tracker_id, lock=True)
     if (tracker.keywords, tracker.excluded_keywords, tracker.updated_at) != settings:
         raise ConflictError("Tracker changed during discovery. Search again.")
     imported = duplicates = rejected = created = candidates = 0

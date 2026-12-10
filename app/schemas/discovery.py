@@ -1,7 +1,8 @@
 from datetime import datetime
 from pydantic import BaseModel
 
-class ScanResponse(BaseModel):
+
+class DiscoveryResponse(BaseModel):
     queries: list[str]
     keywords_not_searched: int
     checked: int
@@ -11,9 +12,6 @@ class ScanResponse(BaseModel):
     matches_created: int
     notifications_created: int
     scanned_at: datetime
-
-
-class DiscoveryResponse(ScanResponse):
     since: datetime
     until: datetime
     candidates: int
