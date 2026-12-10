@@ -225,7 +225,8 @@ function platformLabel(platform) {
 }
 
 function demoTag(post) {
-  return post.source === "demo" ? '<span class="tag tag-demo">demo</span>' : "";
+  const label = post.source === "demo" ? "demo" : post.source === "bluesky" ? "Bluesky API" : "manual";
+  return `<span class="tag tag-demo">${label}</span>`;
 }
 
 /**
@@ -255,7 +256,7 @@ function highlightKeywords(text, keywords) {
 }
 
 function postLink(post) {
-  const label = post.source === "demo" ? "Demo link" : "Original post";
+  const label = post.source === "demo" ? "Demo link" : post.source === "manual" ? "Provided link (manual)" : "Original post";
   return `<a href="${escapeHtml(post.url)}" target="_blank" rel="noopener noreferrer">${label}</a>`;
 }
 
