@@ -14,6 +14,10 @@ class MatchResponse(BaseModel):
     tracker_name: str
     post_id: int
     post: PostResponse
+    demand_detected: bool = False
+    priority_score: int = 0
+    priority_reasons: list[str] = Field(default_factory=list)
+    still_matches: bool = True
     matched_keywords: list[str]
     status: LeadStatus
     allowed_statuses: list[LeadStatus] = Field(

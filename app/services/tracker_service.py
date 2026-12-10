@@ -16,6 +16,7 @@ from app.services.common import count_matches, ensure_access
 def to_response(db: Session, tracker: Tracker) -> dict:
     return {
         "id": tracker.id,
+        "last_scanned_at": tracker.last_scanned_at,
         "name": tracker.name,
         "keywords": tracker.keywords,
         "excluded_keywords": tracker.excluded_keywords,
@@ -36,9 +37,9 @@ def _get(db: Session, user: User, tracker_id: int) -> Tracker:
     return tracker
 
 
-def _check_name_is_free(db: Session, name: str, ignore_id: int | None = None) -> None:
-    """Tracker names must be unique (case-insensitive)."""
-    query = select(Tracker.id).where(func.lower(Tracker.name) == name.lower())
+def _check_name_is_free(db: Session, name: str, owner_id: int | None, ignore_id: int | None = None) -> None:
+    """Tracker names must be unique per owner (case-insensitive)."""
+    query = select(Tracker.id).where(Tracker.owner_id == owner_id, func.lower(Tracker.name) == name.lower())
     if ignore_id is not None:
         query = query.where(Tracker.id != ignore_id)
     if db.scalar(query) is not None:
@@ -72,7 +73,7 @@ def get_tracker(db: Session, user: User, tracker_id: int) -> dict:
 
 
 def create_tracker(db: Session, user: User, data: TrackerCreate) -> dict:
-    _check_name_is_free(db, data.name)
+    _check_name_is_free(db, data.name, user.id)
 
     # mode="json" turns enums into plain strings like "bluesky"
     tracker = Tracker(**data.model_dump(mode="json"), owner_id=user.id)
@@ -95,7 +96,7 @@ def update_tracker(db: Session, user: User, tracker_id: int, data: TrackerUpdate
     changes = data.model_dump(mode="json", exclude_unset=True)
 
     if "name" in changes:
-        _check_name_is_free(db, changes["name"], ignore_id=tracker_id)
+        _check_name_is_free(db, changes["name"], tracker.owner_id, ignore_id=tracker_id)
 
     # The schema checks overlap only when both lists are sent together,
     # so check again against the values that will actually be stored.

@@ -141,6 +141,7 @@ class TrackerUpdate(BaseModel):
 
 
 class TrackerResponse(BaseModel):
+    last_scanned_at: datetime | None = None
     id: int
     name: str
     keywords: list[str]

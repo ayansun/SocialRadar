@@ -1116,3 +1116,7 @@ td:last-child {
   .sidebar-foot #logout { min-height: 32px; }
   .auth-card { padding: 24px; }
 }
+
+.priority-explanation { margin: .8rem 0; padding: .65rem; border: 1px solid var(--border); border-radius: .5rem; }
+.priority-explanation summary { cursor: pointer; font-weight: 600; }
+.priority-explanation ul { margin: .6rem 1rem; }

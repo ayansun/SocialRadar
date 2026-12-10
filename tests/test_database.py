@@ -88,9 +88,10 @@ def test_database_rejects_match_for_missing_tracker(db):
         db.commit()
 
 
-def test_tracker_name_is_unique_ignoring_case_in_database(client, db):
-    create_tracker(client, name="Leads")
-    db.add(Tracker(name="LEADS", keywords=["a"], excluded_keywords=[], platforms=["bluesky"]))
+def test_tracker_name_is_unique_ignoring_case_within_owner_in_database(client, db):
+    created = create_tracker(client, name="Leads")
+    owner_id = db.get(Tracker, created["id"]).owner_id
+    db.add(Tracker(name="LEADS", owner_id=owner_id, keywords=["a"], excluded_keywords=[], platforms=["bluesky"]))
     with pytest.raises(IntegrityError):
         db.commit()
 

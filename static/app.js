@@ -281,6 +281,7 @@ function renderMatch(match, withActions) {
         <span class="status status-${match.status}">${STATUS_NAMES[match.status]}</span>
       </div>
       <p class="post-text">${highlightKeywords(match.post.text, match.matched_keywords)}</p>
+      <details class="priority-explanation"><summary>Priority ${match.priority_score}/100 · ${match.still_matches ? "Why this lead?" : "Retained history"}</summary><ul>${match.priority_reasons.map((reason) => `<li>${escapeHtml(reason)}</li>`).join("")}</ul><p class="hint">Rule-based priority, not a conversion probability.</p></details>
       <p class="match-line">${escapeHtml(match.tracker_name)}<span class="meta">${keywords}</span></p>
       <div class="actions ${withActions ? "" : "actions-bare"}">
         ${buttons}
@@ -425,7 +426,9 @@ function renderTracker(tracker) {
         <dt>Platforms</dt><dd>${platforms}</dd>
         <dt>Matches</dt><dd class="number">${tracker.match_count}</dd>
       </dl>
+      <p class="hint">Last successful scan: ${tracker.last_scanned_at ? formatTime(tracker.last_scanned_at) : "never"}. Up to 3 keywords · 20 results each · 60-second cooldown.</p>
       <div class="actions">
+        ${tracker.is_active && tracker.platforms.includes("bluesky") ? `<button type="button" class="primary" data-action="scan-tracker" data-id="${tracker.id}">Find opportunities</button>` : ""}
         <button type="button" data-action="edit-tracker" data-id="${tracker.id}">Edit</button>
         <button type="button" data-action="toggle-tracker" data-id="${tracker.id}">${tracker.is_active ? "Pause" : "Activate"}</button>
         <button type="button" data-action="delete-tracker" data-id="${tracker.id}">Delete</button>
@@ -510,6 +513,16 @@ $("#tracker-list").addEventListener("click", async (event) => {
   const id = Number(button.dataset.id);
   const tracker = trackers.find((item) => item.id === id);
   if (!tracker) return;
+
+  if (button.dataset.action === "scan-tracker") {
+    if (button.disabled) return;
+    button.disabled = true;
+    button.textContent = "Scanning Bluesky…";
+    await runAction(() => api(`/api/trackers/${id}/scan`, {method: "POST"}), (r) =>
+      `Scan complete: ${r.checked} checked, ${r.imported} imported, ${r.matches_created} new leads, ${r.duplicates} duplicates, ${r.rejected} excluded.${r.keywords_not_searched ? ` Only the first 3 keywords were searched; ${r.keywords_not_searched} remain.` : ""}`);
+    if (button.isConnected) { button.disabled = false; button.textContent = "Find opportunities"; }
+    return;
+  }
 
   if (button.dataset.action === "edit-tracker") {
     startEditingTracker(tracker);
@@ -646,8 +659,9 @@ async function loadMatches() {
   }
 
   if (!isLatest()) return;
+  if ($("#filter-demand").value === "requests") matches = matches.filter((match) => match.demand_detected && match.still_matches);
   if (matches.length === 0) {
-    const hasFilters = params.toString() !== "";
+    const hasFilters = params.toString() !== "" || $("#filter-demand").value === "requests";
     box.innerHTML = hasFilters
       ? emptyState("No matches for these filters")
       : emptyState(
@@ -657,6 +671,7 @@ async function loadMatches() {
     return;
   }
 
+  if ($("#filter-sort").value === "priority") matches.sort((a, b) => b.priority_score - a.priority_score || b.id - a.id);
   box.innerHTML = `<ul class="list">${matches.map((match) => renderMatch(match, true)).join("")}</ul>`;
 }
 
@@ -707,7 +722,7 @@ async function loadPosts() {
     </div>`;
 }
 
-["#filter-platform", "#filter-tracker", "#filter-status"].forEach((selector) => {
+["#filter-platform", "#filter-tracker", "#filter-status", "#filter-sort", "#filter-demand"].forEach((selector) => {
   $(selector).addEventListener("change", loadMatches);
 });
 

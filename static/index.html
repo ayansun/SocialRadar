@@ -116,7 +116,7 @@
     <section id="view-trackers" class="view" hidden>
       <header class="page-head">
         <h1>Trackers</h1>
-        <p>Each tracker watches Bluesky and Threads posts for its keywords</p>
+        <p>Find potential clients in Bluesky: scan a tracker, review explained priorities, and follow up. Scans run only when you click.</p>
       </header>
       <div class="two-columns">
         <div>
@@ -142,7 +142,7 @@
               <fieldset>
                 <legend>Platforms</legend>
                 <label class="check"><input type="checkbox" name="platform" value="bluesky" checked> Bluesky</label>
-                <label class="check"><input type="checkbox" name="platform" value="threads" checked> Threads</label>
+                <label class="check"><input type="checkbox" name="platform" value="threads"> Threads (manual posts only)</label>
               </fieldset>
 
               <label class="check"><input id="tracker-active" type="checkbox" checked> Active</label>
@@ -184,11 +184,19 @@
         <div>
           <div class="toolbar">
             <div class="field">
+              <label for="filter-demand">Show</label>
+              <select id="filter-demand"><option value="all">All keyword matches</option><option value="requests">Requests detected</option></select>
+            </div>
+            <div class="field">
+              <label for="filter-sort">Sort</label>
+              <select id="filter-sort"><option value="priority">Highest priority</option><option value="newest">Newest leads</option></select>
+            </div>
+            <div class="field">
               <label for="filter-platform">Platform</label>
               <select id="filter-platform">
                 <option value="">All</option>
                 <option value="bluesky">Bluesky</option>
-                <option value="threads">Threads</option>
+                <option value="threads">Threads (manual only)</option>
               </select>
             </div>
             <div class="field">
@@ -225,14 +233,14 @@
               <label for="post-platform">Platform</label>
               <select id="post-platform">
                 <option value="bluesky">Bluesky</option>
-                <option value="threads">Threads</option>
+                <option value="threads">Threads (manual only)</option>
               </select>
 
               <label for="post-author">Author</label>
-              <input id="post-author" type="text" maxlength="100" placeholder="anna.bsky.social">
+              <input id="post-author" type="text" maxlength="2048" placeholder="anna.bsky.social">
 
               <label for="post-external-id">Post ID</label>
-              <input id="post-external-id" type="text" maxlength="100" placeholder="post-001">
+              <input id="post-external-id" type="text" maxlength="2048" placeholder="post-001">
               <p class="hint">Unique per platform</p>
 
               <label for="post-text">Text</label>

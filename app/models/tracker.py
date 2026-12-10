@@ -28,6 +28,7 @@ class Tracker(Base):
     excluded_keywords: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
     platforms: Mapped[list[str]] = mapped_column(JSONB, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default=true())
+    last_scanned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = created_at_column()
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, server_default=func.now(), nullable=False
@@ -40,5 +41,5 @@ class Tracker(Base):
     )
 
 
-# Tracker names are unique, ignoring letter case.
-Index("uq_trackers_name_lower", func.lower(Tracker.name), unique=True)
+# Tracker names are unique per owner, ignoring letter case.
+Index("uq_trackers_name_lower", Tracker.owner_id, func.lower(Tracker.name), unique=True)
