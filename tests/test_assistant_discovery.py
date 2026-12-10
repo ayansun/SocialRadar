@@ -23,6 +23,7 @@ DESCRIPTION = {"description": "Создаю сайты и лендинги дл�
     "Are you looking for a graphic designer? We can help.",
     "Hiring a graphic designer (Full Time) in Remote Argentina",
     "Hiring graphic designer. Salary $7000 per month. Apply here.",
+    "Saw you're looking for a graphic designer for a new project. That's exactly what I do. Why me: a great portfolio.",
 ])
 def test_live_search_noise_is_rejected(text):
     assert detect_request(text, ["graphic designer"])[0] is False

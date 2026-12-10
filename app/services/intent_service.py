@@ -18,6 +18,7 @@ NEGATIVE = re.compile(
 SELLER = re.compile(
     r"\b(?:i (?:offer|build|create|design)|we (?:offer|build|create|design)|my services|"
     r"our services|do you need|are you looking for|we can help|i can help|"
+    r"saw you(?:['’]re| are)? looking|that['’]s (?:exactly )?what i do|why me|"
     r"available for (?:hire|work)|open (?:for|to) (?:work|commissions)|"
     r"(?:looking for|seeking|searching for) (?:work|a job|clients|customers)|looking for .{0,70}\b(?:jobs|positions|employment)\b|hire me|my portfolio|"
     r"предлагаю|предлагаем|мои услуги|наши услуги|ищу (?:работу|заказы|клиентов)|"
