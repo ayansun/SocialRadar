@@ -50,6 +50,8 @@ async def response_headers(request: Request, call_next):
     # Account details, bearer tokens and private data must not enter a shared cache.
     if request.url.path.startswith(("/api/", "/auth/")):
         response.headers["Cache-Control"] = "no-store"
+    elif request.url.path == "/" or request.url.path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-cache"
     return response
 
 
