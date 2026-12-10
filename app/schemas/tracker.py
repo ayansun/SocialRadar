@@ -57,6 +57,7 @@ class TrackerCreate(BaseModel):
     platforms: list[Platform]
     is_active: bool = True
     monitoring_enabled: bool = False
+    request_only: bool = False
 
     model_config = ConfigDict(
         json_schema_extra={
@@ -105,6 +106,7 @@ class TrackerUpdate(BaseModel):
     platforms: list[Platform] | None = None
     is_active: bool | None = None
     monitoring_enabled: bool | None = None
+    request_only: bool | None = None
 
     model_config = ConfigDict(
         json_schema_extra={"example": {"keywords": ["need a website"], "is_active": False}}
@@ -143,6 +145,7 @@ class TrackerUpdate(BaseModel):
 
 
 class TrackerResponse(BaseModel):
+    request_only: bool
     monitoring_enabled: bool
     monitoring_started_at: datetime | None = None
     monitoring_watermark: datetime | None = None

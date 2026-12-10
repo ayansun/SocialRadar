@@ -25,6 +25,7 @@ def to_response(db: Session, tracker: Tracker) -> dict:
         "excluded_keywords": tracker.excluded_keywords,
         "platforms": tracker.platforms,
         "is_active": tracker.is_active,
+        "request_only": tracker.request_only,
         "match_count": count_matches(db, tracker_id=tracker.id),
         "created_at": tracker.created_at,
         "updated_at": tracker.updated_at,

@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500&display=swap">
-  <link rel="stylesheet" href="/static/style.css?v=0.6.0">
+  <link rel="stylesheet" href="/static/style.css?v=0.7.0">
   <!-- Set the theme before the page is drawn, so it does not flash the wrong colours.
        Saved choice first, otherwise the system setting. -->
   <script>
@@ -98,13 +98,37 @@
   <main class="content">
     <!-- Messages about the last action (success or error) appear here. -->
     <p id="notice" class="notice" role="status" hidden></p>
+    <section id="discovery-result" class="panel discovery-result" aria-live="polite" hidden></section>
 
     <!-- ============ DASHBOARD ============ -->
     <section id="view-dashboard" class="view" hidden>
       <header class="page-head">
         <h1>Dashboard</h1>
-        <p>What your trackers have picked up so far</p>
+        <p>Turn your skills into a shortlist of potential clients</p>
       </header>
+      <section class="panel assistant-panel" aria-labelledby="assistant-title">
+        <span class="feature-label">NEW · AI SETUP + 72-HOUR DISCOVERY</span>
+        <h2 id="assistant-title">Find people who need your service</h2>
+        <p>Describe what you do. Gemini suggests a search; you review it, then find recent client requests on Bluesky.</p>
+        <ol class="finder-steps"><li>Describe your service</li><li>Review AI keywords</li><li>Find &amp; save leads</li></ol>
+        <form id="assistant-form">
+          <label for="assistant-description">What can you help clients with?</label>
+          <textarea id="assistant-description" rows="3" minlength="10" maxlength="800" required placeholder="Создаю сайты и лендинги для малого бизнеса. Ищу клиентов на английском и русском."></textarea>
+          <label for="assistant-language">Suggestion language</label>
+          <select id="assistant-language"><option value="ru">Русский</option><option value="en">English</option></select>
+          <p class="hint">Only this description goes to Google. Free Gemini usage may be reviewed and used to improve Google's products. Do not enter private client information.</p>
+          <button id="assistant-submit" class="primary" type="submit">Suggest name &amp; keywords</button>
+          <a href="#trackers">Configure manually</a>
+        </form>
+        <p id="assistant-status" class="hint" role="status"></p>
+        <p id="assistant-error" class="form-error" role="alert" hidden></p>
+        <div id="assistant-proposal" hidden></div>
+      </section>
+      <section class="panel">
+        <h2>Discover requests from the last 72 hours</h2>
+        <p class="hint">Run a search when you need leads. Explicit request filtering and explained priorities help you review results. A post is a potential lead, not a confirmed order.</p>
+        <div id="dashboard-searches"></div>
+      </section>
       <div id="dashboard-stats"></div>
       <div id="dashboard-pipeline"></div>
 
@@ -116,12 +140,12 @@
     <section id="view-trackers" class="view" hidden>
       <header class="page-head">
         <h1>Trackers</h1>
-        <p>Find potential clients in Bluesky: scan a tracker, review explained priorities, and follow up. Enable automatic monitoring to receive new client requests, or scan manually.</p>
+        <p>Save a service search, discover client requests from the last 72 hours, then save leads and follow up. <a href="#dashboard">Set up with the AI assistant →</a></p>
       </header>
       <div class="two-columns">
         <div>
           <h2>All trackers</h2>
-          <p id="monitoring-status" class="hint" role="status"></p>
+          <p class="hint">Searches run when you click Find client requests. New leads also appear in Notifications.</p>
           <div id="tracker-list"></div>
         </div>
 
@@ -133,8 +157,8 @@
               <input id="tracker-name" type="text" maxlength="80" placeholder="Website Leads">
 
               <label for="tracker-keywords">Keywords</label>
-              <textarea id="tracker-keywords" rows="4" placeholder="нужен сайт&#10;website developer"></textarea>
-              <p class="hint">One per line or comma-separated, case is ignored</p>
+              <textarea id="tracker-keywords" rows="4" placeholder="web designer&#10;website&#10;сайт"></textarea>
+              <p class="hint">Use up to 3 short service phrases for discovery. One per line or comma-separated; case is ignored.</p>
 
               <label for="tracker-excluded">Excluded keywords <span class="optional">optional</span></label>
               <textarea id="tracker-excluded" rows="3" placeholder="бесплатно&#10;стажировка"></textarea>
@@ -146,8 +170,8 @@
                 <label class="check"><input type="checkbox" name="platform" value="threads"> Threads (manual posts only)</label>
               </fieldset>
 
-              <label class="check"><input id="tracker-monitoring" type="checkbox"> Automatically find new client requests</label>
-              <p class="hint">Checks run on the server, roughly every 10 minutes. Use up to 3 service phrases (for example: website, web developer, сайт). Only new explicit requests create alerts. Notifications are saved inside SocialRadar.</p>
+              <label class="check"><input id="tracker-request-only" type="checkbox" checked> Keep explicit client requests only</label>
+              <p class="hint">Discovery always filters requests. This setting applies the same filter to stored matches. English and Russian rules reject service ads and obvious closed requests; review every lead.</p>
               <label class="check"><input id="tracker-active" type="checkbox" checked> Active</label>
 
               <p id="tracker-form-error" class="form-error" role="alert" hidden></p>
@@ -288,6 +312,6 @@
   </main>
 
 </div>
-<script src="/static/app.js?v=0.6.0"></script>
+<script src="/static/app.js?v=0.7.0"></script>
 </body>
 </html>

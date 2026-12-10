@@ -28,6 +28,7 @@ class Tracker(Base):
     excluded_keywords: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
     platforms: Mapped[list[str]] = mapped_column(JSONB, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default=true())
+    request_only: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=false())
     monitoring_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=false())
     monitoring_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     monitoring_watermark: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

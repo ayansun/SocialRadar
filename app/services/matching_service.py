@@ -15,7 +15,7 @@ from app.schemas.common import LeadStatus, normalize_text
 from app.services import notification_service
 
 
-def find_matched_keywords(tracker: Tracker, post: Post) -> list[str]:
+def find_matched_keywords(tracker: Tracker, post: Post, *, discovery=False) -> list[str]:
     """Return the tracker keywords found in the post (empty list = no match).
 
     Rules:
@@ -27,11 +27,13 @@ def find_matched_keywords(tracker: Tracker, post: Post) -> list[str]:
     if post.platform not in tracker.platforms:
         return []
 
-    if tracker.monitoring_enabled:
+    if tracker.monitoring_enabled or tracker.request_only or discovery:
         from app.services.intent_service import detect_request
         if not detect_request(post.text, tracker.keywords)[0]:
             return []
-        if post.source != "bluesky" or post.published_at is None or post.published_at < tracker.monitoring_started_at:
+        if post.source != "bluesky" or post.published_at is None:
+            return []
+        if tracker.monitoring_enabled and not discovery and post.published_at < tracker.monitoring_started_at:
             return []
 
     text = normalize_text(post.text)
