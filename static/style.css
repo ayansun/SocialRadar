@@ -44,6 +44,17 @@
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+.assistant-panel { border-color: var(--signal); margin-bottom: 24px; }
+.feature-label { color: var(--signal-text); font: 12px var(--mono); letter-spacing: .07em; }
+.assistant-panel > p { max-width: 760px; color: var(--text-2); }
+.finder-steps { display: flex; flex-wrap: wrap; gap: 12px 36px; padding-left: 20px; color: var(--text-2); }
+.assistant-panel form { max-width: 720px; }
+.assistant-panel form > a { margin-left: 16px; }
+#assistant-proposal { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--hairline-strong); }
+.discovery-shortcut { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: center; padding: 12px 0; border-top: 1px solid var(--hairline); }
+.discovery-result { margin-bottom: 28px; scroll-margin-top: 20px; }
+.discovery-result .list { margin-top: 20px; }
+
 /* Light theme: the same roles with light values. The <html> element gets
    data-theme="light" or "dark" from the script in index.html / app.js,
    and every rule below uses the variables, so nothing else has to change. */

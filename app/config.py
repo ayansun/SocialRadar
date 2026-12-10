@@ -6,6 +6,10 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
+# Set only after verifying Free Tier and no billing account in Google AI Studio.
+GEMINI_FREE_TIER_CONFIRMED = os.getenv("GEMINI_FREE_TIER_CONFIRMED", "false").lower() == "true"
+
 # Hosting providers commonly supply postgres:// or postgresql:// URLs.
 DATABASE_URL = os.getenv(
     "DATABASE_URL",
