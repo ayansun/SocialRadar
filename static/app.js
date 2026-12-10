@@ -132,6 +132,8 @@ function parseList(text) {
 // --- notice line (result of the last action) --------------------------------
 
 let noticeTimer = null;
+let notificationBaseline = null;
+let pollingNotifications = false;
 
 function showNotice(text, isError = false) {
   if (!currentUser) return;
@@ -383,6 +385,11 @@ let editingTrackerId = null; // null = the form creates a new tracker
 
 async function loadTrackers() {
   const isLatest = beginLoad("loadTrackers");
+  api("/api/monitoring/status").then((status) => {
+    if (isLatest()) $("#monitoring-status").textContent = status.scheduler_configured
+      ? "Server monitoring is configured. Checks run about every 10 minutes; scheduler delays are possible."
+      : "Automatic monitoring is pending server setup. You can save your preferences; automatic checks are not active yet.";
+  }).catch((error) => { if (!error.silent && isLatest()) $("#monitoring-status").textContent = "Could not verify the automatic monitoring service."; });
   const box = $("#tracker-list");
   showLoading(box);
 
@@ -427,6 +434,8 @@ function renderTracker(tracker) {
         <dt>Platforms</dt><dd>${platforms}</dd>
         <dt>Matches</dt><dd class="number">${tracker.match_count}</dd>
       </dl>
+      <p class="hint">Automatic monitoring: ${tracker.monitoring_enabled ? (tracker.is_active ? "On — explicit client requests only" : "Paused") : "Off"}.</p>
+      ${tracker.monitoring_enabled ? `<p class="hint">Last automatic check: ${tracker.monitoring_last_attempt_at ? formatTime(tracker.monitoring_last_attempt_at) : "waiting for scheduler"}. ${tracker.monitoring_last_error ? escapeHtml(tracker.monitoring_last_error) : tracker.monitoring_last_summary ? `${tracker.monitoring_last_summary.matches_created} new requests, ${tracker.monitoring_last_summary.rejected} rejected.${tracker.monitoring_last_summary.catching_up ? " Catching up on remaining search pages." : ""}` : "New requests will be saved to Notifications."}</p>` : ""}
       <p class="hint">Last successful scan: ${tracker.last_scanned_at ? formatTime(tracker.last_scanned_at) : "never"}. Up to 3 keywords · 20 results each · 60-second cooldown.</p>
       <div class="actions">
         ${tracker.is_active && tracker.platforms.includes("bluesky") ? `<button type="button" class="primary" data-action="scan-tracker" data-id="${tracker.id}">Find opportunities</button>` : ""}
@@ -447,6 +456,7 @@ function readTrackerForm() {
     excluded_keywords: parseList($("#tracker-excluded").value),
     platforms: platforms,
     is_active: $("#tracker-active").checked,
+    monitoring_enabled: $("#tracker-monitoring").checked,
   };
 }
 
@@ -459,6 +469,7 @@ function startEditingTracker(tracker) {
     input.checked = tracker.platforms.includes(input.value);
   });
   $("#tracker-active").checked = tracker.is_active;
+  $("#tracker-monitoring").checked = tracker.monitoring_enabled;
 
   $("#tracker-form-title").textContent = `Edit "${tracker.name}"`;
   $("#tracker-submit").textContent = "Save changes";
@@ -922,6 +933,12 @@ async function loadUnreadCount() {
     const stats = await api("/api/stats");
     if (!isLatest()) return;
     $("#nav-unread").textContent = stats.notifications_unread > 0 ? stats.notifications_unread : "";
+    if (notificationBaseline !== null && stats.notifications_unread > notificationBaseline) {
+      showNotice(`${stats.notifications_unread - notificationBaseline} new lead notification(s). Open Notifications to review.`);
+      if (currentView() === "notifications") loadNotifications();
+      if (currentView() === "feed") loadMatches();
+    }
+    notificationBaseline = stats.notifications_unread;
   } catch (error) {
     if (error.silent || !isLatest()) return;
     $("#nav-unread").textContent = "";
@@ -999,11 +1016,12 @@ function endSession(message = "") {
   activeRequests.forEach((controller) => controller.abort());
   saveToken(null);
   currentUser = null;
+  notificationBaseline = null;
   $(".app").hidden = true;
   $("#user-name").textContent = "";
   $("#nav-unread").textContent = "";
   ["#dashboard-stats", "#dashboard-pipeline", "#dashboard-recent", "#tracker-list",
-    "#feed-list", "#post-list", "#notification-list", "#bluesky-search-results"].forEach((selector) => { $(selector).replaceChildren(); });
+    "#feed-list", "#post-list", "#notification-list", "#bluesky-search-results", "#monitoring-status"].forEach((selector) => { $(selector).replaceChildren(); });
   trackers = [];
   resetTrackerForm();
   $("#bluesky-search-form").reset();
@@ -1062,6 +1080,7 @@ $("#auth-form").addEventListener("submit", async (event) => {
   activeRequests.forEach((controller) => controller.abort());
   saveToken(null);
   currentUser = null;
+  notificationBaseline = null;
   showAuthError("");
   try {
     if (registerMode) {
@@ -1117,3 +1136,14 @@ async function start() {
 window.addEventListener("hashchange", () => { if (currentUser) showView(); });
 setAuthMode(false);
 start();
+
+// Poll only the user's notification counter; scanning runs on the server.
+// One request at a time, suspended in hidden tabs, cleared by sessionVersion.
+setInterval(async () => {
+  if (!currentUser || document.hidden || pollingNotifications) return;
+  pollingNotifications = true;
+  try { await loadUnreadCount(); } finally { pollingNotifications = false; }
+}, 30000);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && currentUser && !pollingNotifications) loadUnreadCount();
+});

@@ -160,3 +160,59 @@ Saved/contacted-лиды, переставшие соответствовать 
 объяснение оценки, saved → contacted, отсутствие дублей после повторного запуска,
 изоляцию второго аккаунта и сохранность данных. Заранее подготовьте подписанные
 примеры запросов и предложений услуг: реальная поисковая выдача меняется.
+
+## Automatic client-request monitoring — version 0.6
+
+Enable **Automatically find new client requests** on an active Bluesky tracker.
+Use up to three service phrases. Existing trackers stay opted out until enabled.
+Monitoring starts from the enable time; it does not turn historical keyword matches
+into new-order alerts. Pausing the tracker stops checks; changing service settings or
+re-enabling starts a new monitoring period. Saved/contacted history is retained.
+
+The detector requires explicit hiring/request language close to a whole service
+phrase in the same sentence. It rejects service advertisements, job seekers,
+learning/homework posts and explicit negations. It currently covers Russian and
+English patterns. This is a conservative, explained heuristic: ambiguous posts
+may be missed and false positives remain possible. It cannot verify a buyer's
+identity or guarantee a paid order. Manual-only trackers retain keyword matching.
+
+Notifications are stored privately in PostgreSQL even while the browser is closed.
+An open, visible tab checks its notification counter every 30 seconds. There is
+no email, Telegram message or operating-system push notification in this version.
+
+Automatic scans persist the completed time window and pagination cursors. Each
+scheduler tick handles up to three due trackers and one page (up to 100 posts) per
+service phrase. Additional pages resume in a later tick without advancing the
+watermark early. A two-minute overlap and database uniqueness prevent gaps from
+normal indexing delay and repeated alerts. Provider search/index limitations can
+still omit posts. Scheduler delays and a busy tracker queue can increase latency.
+Failures preserve the last successful checkpoint and retry after about 10 minutes.
+A shared PostgreSQL advisory lock prevents overlapping workers.
+
+### Scheduler setup
+
+On the existing free Render service use the GitHub Actions workflow
+`.github/workflows/monitor.yml`; it wakes the server and calls the protected tick
+endpoint approximately every 10 minutes. GitHub schedules can be delayed, run
+only from the default branch, and may disable after extended repository inactivity.
+Do not describe this as instant or guaranteed continuous monitoring.
+
+1. Deploy version 0.6 with migration `d04ba92e531c` applied.
+2. Set a cryptographically random `MONITOR_JOB_TOKEN` of at least 32 bytes in Render.
+3. Set the same value in the GitHub repository Actions secret `MONITOR_JOB_TOKEN`.
+4. Set repository variable `SOCIALRADAR_URL` to the application's HTTPS origin.
+5. Merge the workflow to the default branch and run **Find new client requests**
+   once manually; verify the workflow and tracker last-check/error status.
+
+The scheduler credential only permits the bounded monitoring tick; it cannot log
+in as a user or read private leads. Keep it out of Git and logs. Normal user JWTs
+cannot invoke the internal endpoint. The status API indicates credential setup,
+not proof that an external scheduler is running; last-check time is the evidence.
+No new paid Render service is required by this workflow. Existing free-tier
+limits still apply.
+
+For an independently managed server with database access, an alternative is
+`python -m app.monitoring_worker --once` from cron, or
+`python -m app.monitoring_worker` as a supervised worker. Configure only the intended
+scheduler; the database lock protects against accidental overlap. The worker
+handles SIGTERM by finishing its current bounded tick before stopping.

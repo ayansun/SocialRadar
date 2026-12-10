@@ -1,5 +1,5 @@
 """Bounded, on-demand Bluesky scans; no hidden background monitoring."""
-from datetime import timedelta
+from datetime import timedelta, timezone
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -52,7 +52,10 @@ def scan_tracker(db: Session, user, tracker_id: int):
         except ValidationError:
             rejected += 1
             continue
-        candidate = Post(**data.model_dump(mode="json"), source="bluesky", published_at=preview.created_at)
+        published = preview.created_at
+        if published and published.tzinfo is None:
+            published = published.replace(tzinfo=timezone.utc)
+        candidate = Post(**data.model_dump(mode="json"), source="bluesky", published_at=published)
         keywords = matching_service.find_matched_keywords(tracker, candidate)
         if not keywords:
             rejected += 1

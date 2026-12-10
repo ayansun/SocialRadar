@@ -17,6 +17,9 @@ def to_response(db: Session, tracker: Tracker) -> dict:
     return {
         "id": tracker.id,
         "last_scanned_at": tracker.last_scanned_at,
+        **{name: getattr(tracker, name) for name in (
+            "monitoring_enabled", "monitoring_started_at", "monitoring_watermark",
+            "monitoring_next_run_at", "monitoring_last_attempt_at", "monitoring_last_error", "monitoring_last_summary")},
         "name": tracker.name,
         "keywords": tracker.keywords,
         "excluded_keywords": tracker.excluded_keywords,
@@ -77,6 +80,8 @@ def create_tracker(db: Session, user: User, data: TrackerCreate) -> dict:
 
     # mode="json" turns enums into plain strings like "bluesky"
     tracker = Tracker(**data.model_dump(mode="json"), owner_id=user.id)
+    if tracker.monitoring_enabled:
+        configure_monitoring(tracker)
     db.add(tracker)
     try:
         db.flush()
@@ -108,9 +113,15 @@ def update_tracker(db: Session, user: User, tracker_id: int, data: TrackerUpdate
             f"A keyword cannot also be an excluded keyword: {', '.join(overlap)}"
         )
 
+    restart_monitoring = any(
+        key in changes and changes[key] != getattr(tracker, key)
+        for key in ("monitoring_enabled", "keywords", "excluded_keywords", "platforms", "is_active")
+    )
     for field, value in changes.items():
         setattr(tracker, field, value)
     tracker.updated_at = utcnow()
+    if tracker.monitoring_enabled and restart_monitoring:
+        configure_monitoring(tracker)
 
     try:
         db.flush()
@@ -130,3 +141,19 @@ def delete_tracker(db: Session, user: User, tracker_id: int) -> None:
     # (ON DELETE CASCADE), so nothing is left pointing to a missing tracker.
     db.delete(tracker)
     db.commit()
+
+
+def configure_monitoring(tracker):
+    """Enable from now, never flood the user with historical keyword matches."""
+    if "bluesky" not in tracker.platforms:
+        raise BusinessRuleError("Automatic monitoring requires the Bluesky platform")
+    if len(tracker.keywords) > 3:
+        raise BusinessRuleError("Use at most 3 service phrases for automatic monitoring")
+    now = utcnow()
+    tracker.monitoring_started_at = now
+    tracker.monitoring_watermark = now
+    tracker.monitoring_window_end = None
+    tracker.monitoring_cursors = {}
+    tracker.monitoring_next_run_at = now
+    tracker.monitoring_last_error = None
+    tracker.monitoring_last_summary = None

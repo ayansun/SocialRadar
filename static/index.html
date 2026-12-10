@@ -116,11 +116,12 @@
     <section id="view-trackers" class="view" hidden>
       <header class="page-head">
         <h1>Trackers</h1>
-        <p>Find potential clients in Bluesky: scan a tracker, review explained priorities, and follow up. Scans run only when you click.</p>
+        <p>Find potential clients in Bluesky: scan a tracker, review explained priorities, and follow up. Enable automatic monitoring to receive new client requests, or scan manually.</p>
       </header>
       <div class="two-columns">
         <div>
           <h2>All trackers</h2>
+          <p id="monitoring-status" class="hint" role="status"></p>
           <div id="tracker-list"></div>
         </div>
 
@@ -145,6 +146,8 @@
                 <label class="check"><input type="checkbox" name="platform" value="threads"> Threads (manual posts only)</label>
               </fieldset>
 
+              <label class="check"><input id="tracker-monitoring" type="checkbox"> Automatically find new client requests</label>
+              <p class="hint">Checks run on the server, roughly every 10 minutes. Use up to 3 service phrases (for example: website, web developer, сайт). Only new explicit requests create alerts. Notifications are saved inside SocialRadar.</p>
               <label class="check"><input id="tracker-active" type="checkbox" checked> Active</label>
 
               <p id="tracker-form-error" class="form-error" role="alert" hidden></p>

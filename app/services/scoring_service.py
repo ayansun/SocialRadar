@@ -7,9 +7,10 @@ INTENT = re.compile(r"\b(looking for|need|hiring|seeking|нужен|нужна|�
 BUDGET = re.compile(r"(?:[$€£₸]\s*\d|\d[\d ,.]*\s*(?:usd|eur|kzt|тенге|руб|доллар)|\b(?:budget|бюджет)\b)", re.I)
 SELLER = re.compile(r"\b(i offer|my services|available for hire|предлагаю услуги|мои услуги)\b", re.I)
 
-def score_post(post, still_matches=True, now=None):
+def score_post(post, still_matches=True, now=None, keywords=None):
     score, reasons = (40, ["Matches tracker keywords"]) if still_matches else (0, ["Retained history: no longer matches tracker"])
-    demand_detected = bool(INTENT.search(post.text)) and not bool(SELLER.search(post.text))
+    from app.services.intent_service import detect_request
+    demand_detected = detect_request(post.text, keywords)[0] if keywords else bool(INTENT.search(post.text)) and not bool(SELLER.search(post.text))
     if still_matches:
         if demand_detected:
             score += 35

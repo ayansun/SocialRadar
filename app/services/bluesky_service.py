@@ -69,12 +69,20 @@ def _post_preview(raw: object) -> BlueskyPost | None:
     )
 
 
-def search_posts(query: str, limit: int = 20) -> BlueskySearchResponse:
+def search_posts(query: str, limit: int = 20, *, since: datetime | None = None,
+                 until: datetime | None = None, cursor: str | None = None) -> BlueskySearchResponse:
+    params = {"q": query, "limit": limit, "sort": "latest"}
+    if since is not None:
+        params['since'] = since.isoformat()
+    if until is not None:
+        params['until'] = until.isoformat()
+    if cursor:
+        params['cursor'] = cursor
     try:
         with httpx.Client(timeout=TIMEOUT, follow_redirects=False) as client:
             response = client.get(
                 SEARCH_URL,
-                params={"q": query, "limit": limit, "sort": "latest"},
+                params=params,
                 headers={"Accept": "application/json"},
             )
         if response.status_code == 429:

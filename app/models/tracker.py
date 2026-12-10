@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, String, func, true
+from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, String, Text, false, func, true
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -28,6 +28,15 @@ class Tracker(Base):
     excluded_keywords: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
     platforms: Mapped[list[str]] = mapped_column(JSONB, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default=true())
+    monitoring_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=false())
+    monitoring_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    monitoring_watermark: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    monitoring_window_end: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    monitoring_cursors: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict, server_default='{}')
+    monitoring_next_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    monitoring_last_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    monitoring_last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    monitoring_last_summary: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     last_scanned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = created_at_column()
     updated_at: Mapped[datetime] = mapped_column(

@@ -10,14 +10,14 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.exc import IntegrityError, OperationalError
 
-from app.api import auth, bluesky, demo, matches, notifications, posts, stats, trackers
+from app.api import auth, bluesky, demo, matches, monitoring, notifications, posts, stats, trackers
 from app.errors import AppError
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
 app = FastAPI(
     title="SocialRadar API",
-    version="0.5.0",
+    version="0.6.0",
     description=(
         "Find potential clients in social media posts.\n\n"
         "Create **trackers** with keywords, add **posts**, and the API creates "
@@ -73,6 +73,7 @@ def handle_database_unavailable(request: Request, error: OperationalError) -> JS
     return JSONResponse(status_code=503, content={"detail": "Database is unavailable"})
 
 
+app.include_router(monitoring.router)
 app.include_router(auth.router)
 app.include_router(bluesky.router)
 app.include_router(trackers.router)

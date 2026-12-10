@@ -30,7 +30,7 @@ def to_response(db: Session, match: Match, user: User | None = None) -> dict:
     """Add tracker name, post and allowed next statuses to a match."""
     return {
         "id": match.id,
-        **score_post(match.post, bool(find_matched_keywords(match.tracker, match.post))),
+        **score_post(match.post, bool(find_matched_keywords(match.tracker, match.post)), keywords=match.tracker.keywords),
         "tracker_id": match.tracker_id,
         "tracker_name": match.tracker.name,
         "post_id": match.post_id,
