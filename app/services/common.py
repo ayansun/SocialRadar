@@ -41,5 +41,6 @@ def post_view(db: Session, post: Post, user: User | None = None) -> dict:
         "url": post.url,
         "source": post.source,
         "match_count": count_matches(db, post_id=post.id, user=user),
+        "published_at": post.published_at,
         "created_at": post.created_at,
     }

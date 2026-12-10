@@ -20,6 +20,7 @@ class LeadStatus(str, Enum):
 class PostSource(str, Enum):
     """Where a post came from. Real API sources can be added here later."""
 
+    BLUESKY = "bluesky"
     MANUAL = "manual"  # added through POST /api/posts
     DEMO = "demo"  # test data from POST /api/demo/seed
 

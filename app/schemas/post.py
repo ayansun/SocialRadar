@@ -8,10 +8,10 @@ from app.schemas.common import Platform, PostSource
 class PostCreate(BaseModel):
     platform: Platform
     external_id: str = Field(
-        max_length=100,
+        max_length=2048,
         description="Id of the post on its platform. Unique together with platform.",
     )
-    author: str = Field(max_length=100)
+    author: str = Field(max_length=2048)
     text: str = Field(max_length=2000)
     url: HttpUrl
 
@@ -44,7 +44,8 @@ class PostResponse(BaseModel):
     text: str
     url: str
     source: PostSource = Field(
-        description="'demo' marks test data, 'manual' marks posts added via the API"
+        description="'bluesky' marks API imports, 'demo' test data, 'manual' user input"
     )
     match_count: int = Field(description="Number of accessible trackers this post matched (all for admins)")
+    published_at: datetime | None = None
     created_at: datetime

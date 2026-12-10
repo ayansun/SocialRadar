@@ -12,6 +12,8 @@ from app.models import Match, Post, Tracker, User
 from app.models.mixins import utcnow
 from app.schemas.common import LeadStatus, Platform
 from app.services.common import ensure_access, post_view
+from app.services.scoring_service import score_post
+from app.services.matching_service import find_matched_keywords
 
 # Which statuses a lead can move to from each status.
 # Note: dismissed -> contacted is not allowed. A dismissed lead must be
@@ -28,6 +30,7 @@ def to_response(db: Session, match: Match, user: User | None = None) -> dict:
     """Add tracker name, post and allowed next statuses to a match."""
     return {
         "id": match.id,
+        **score_post(match.post, bool(find_matched_keywords(match.tracker, match.post)), keywords=match.tracker.keywords),
         "tracker_id": match.tracker_id,
         "tracker_name": match.tracker.name,
         "post_id": match.post_id,

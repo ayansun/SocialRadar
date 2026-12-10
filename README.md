@@ -1,6 +1,6 @@
 # SocialRadar — Assignment 8
 
-SocialRadar помогает фрилансерам находить потенциальных клиентов: сопоставляет посты с ключевыми словами трекеров, создаёт лиды и уведомления. Существующий проект сохранён: HTML/CSS/JavaScript в `static/`, FastAPI, SQLAlchemy, PostgreSQL и Alembic. Во вкладке **Feed → Live Bluesky search** доступен поиск реальных публичных постов через официальный Bluesky AppView API. Поиск показывает автора, текст, дату, счётчики и ссылку на оригинал; результаты не сохраняются в трекеры автоматически. Сохранённые посты добавляются вручную, демонстрационные посты помечены явно. Threads API не подключён.
+SocialRadar помогает фрилансерам находить потенциальных клиентов: сопоставляет посты с ключевыми словами трекеров, создаёт лиды и уведомления. Существующий проект сохранён: HTML/CSS/JavaScript в `static/`, FastAPI, SQLAlchemy, PostgreSQL и Alembic. Во вкладке **Feed → Live Bluesky search** доступен поиск реальных публичных постов через официальный Bluesky AppView API. Поиск показывает автора, текст, дату, счётчики и ссылку на оригинал; отдельный поиск остаётся предпросмотром. В **Trackers → Find opportunities** доступен импорт подходящих реальных постов с созданием лидов и уведомлений. Демонстрационные посты помечены явно. Threads API не подключён.
 
 ### Реальный поиск Bluesky — демонстрация
 
@@ -66,7 +66,7 @@ Frontend и backend обслуживаются одним FastAPI на одно�
 | Общие посты | Просмотр и добавление | Также удаление |
 | Импорт demo | Запрещён (403) | Разрешён |
 
-Без JWT защищённые запросы возвращают 401; обращение к существующему чужому приватному объекту — 403. Скрытие кнопок в UI дополняет серверную проверку прав. Счётчики `match_count` и фильтр `has_matches` не раскрывают чужие лиды. Имена трекеров по прежнему уникальны для всего приложения без учёта регистра.
+Без JWT защищённые запросы возвращают 401; обращение к существующему чужому приватному объекту — 403. Скрытие кнопок в UI дополняет серверную проверку прав. Счётчики `match_count` и фильтр `has_matches` не раскрывают чужие лиды. Имена трекеров уникальны без учёта регистра в пределах владельца.
 
 Назначение администратора доступно только оператору с доступом к backend и базе:
 
@@ -78,7 +78,7 @@ python -m app.create_admin registered-user@example.com
 
 ## Основные workflows
 
-1. **Трекеры:** создать название, ключевые/исключённые фразы и платформы; редактировать, приостанавливать, удалять. При изменении проверяются уже сохранённые посты.
+1. **Трекеры:** создать название, ключевые/исключённые фразы и платформы; редактировать, приостанавливать, удалять. При изменении проверяются уже сохранённые посты. Лиды saved/contacted сохраняются как история, даже если перестали соответствовать новым условиям.
 2. **Посты и совпадения:** добавить пост; активные трекеры всех пользователей проверяются без учёта регистра. Исключённые фразы блокируют совпадение. Повтор `(platform, external_id)` возвращает 409. Создаются лид и уведомление, но ответ содержит только доступные вызывающему пользователю данные.
 3. **Лиды:** `new → saved/dismissed`, `saved → contacted/dismissed`, `contacted → dismissed`, `dismissed → new`. Недопустимый переход возвращает 409. Уведомления можно отметить прочитанными и удалить. Удаление трекера или поста каскадно удаляет связанные лиды и уведомления.
 
@@ -127,3 +127,92 @@ GitHub Actions запускает тесты с PostgreSQL 16, проверяе�
 - `static/` — существующий frontend с формами регистрации/входа и основными действиями.
 - `tests/` — API, интеграционные сценарии, права и настройки запуска.
 - `Dockerfile`, `render.yaml`, `scripts/start.sh` — сборка, бесплатный план Render и миграции перед запуском.
+
+## Opportunity Radar — версия 0.5
+
+В **Trackers** создайте активный Bluesky-трекер и нажмите **Find opportunities**.
+Один запуск ищет первые 3 ключевые фразы (до 20 результатов на каждую), применяет все
+локальные ключевые и исключённые фразы, сохраняет подходящие посты, создаёт приватные
+лиды и уведомления только для выбранного трекера. Остальные владельцы получат свои
+лиды при сканировании или пересчёте своих трекеров. Общие посты, как и раньше, видны всем.
+Полный AT URI идентифицирует оригинал; повторный запуск не создаёт повторных лидов
+или уведомлений. После успешного запуска действует пауза 60 секунд на трекер.
+Это ограниченный поиск по кнопке, а не непрерывный мониторинг всей сети. Пустой результат
+показывается честно; при ошибке внешнего API прошлые результаты остаются.
+
+В **Feed** доступны сортировка **Highest priority**, фильтр **Requests detected** и
+раскрываемое объяснение оценки. Правила v1: совпадение ключевых слов +40, явный запрос
+на английском или русском +35, упоминание бюджета +15, публикация за последние 48 часов
++10, явное предложение собственных услуг −35. Диапазон 0–100. Это эвристика приоритета,
+не вероятность сделки; возможны ложные совпадения, отрицания и неподдерживаемые языки.
+Дата публикации хранится отдельно от даты импорта; для старых ручных постов свежесть
+не предполагается. Оценки пересчитываются при чтении, поэтому стареют вместе с постом.
+Saved/contacted-лиды, переставшие соответствовать трекеру, сохраняются с оценкой 0
+и пометкой Retained history.
+
+Перед запуском версии примените `python -m alembic upgrade head` (новая миграция
+`c91a6f2012de`). Она сохраняет старые Threads/manual/demo-данные. Threads остаётся
+**manual only** до одобрения Meta на публичный поиск и проверки токена; интерфейс не
+выдаёт эти записи за работающую интеграцию. Секреты Meta в Git добавлять нельзя.
+
+Проверка разработки: Python 3.13, PostgreSQL 16, `pytest`, `alembic check`,
+`node --check static/app.js`. Для защиты покажите создание трекера, живой scan,
+объяснение оценки, saved → contacted, отсутствие дублей после повторного запуска,
+изоляцию второго аккаунта и сохранность данных. Заранее подготовьте подписанные
+примеры запросов и предложений услуг: реальная поисковая выдача меняется.
+
+## Automatic client-request monitoring — version 0.6
+
+Enable **Automatically find new client requests** on an active Bluesky tracker.
+Use up to three service phrases. Existing trackers stay opted out until enabled.
+Monitoring starts from the enable time; it does not turn historical keyword matches
+into new-order alerts. Pausing the tracker stops checks; changing service settings or
+re-enabling starts a new monitoring period. Saved/contacted history is retained.
+
+The detector requires explicit hiring/request language close to a whole service
+phrase in the same sentence. It rejects service advertisements, job seekers,
+learning/homework posts and explicit negations. It currently covers Russian and
+English patterns. This is a conservative, explained heuristic: ambiguous posts
+may be missed and false positives remain possible. It cannot verify a buyer's
+identity or guarantee a paid order. Manual-only trackers retain keyword matching.
+
+Notifications are stored privately in PostgreSQL even while the browser is closed.
+An open, visible tab checks its notification counter every 30 seconds. There is
+no email, Telegram message or operating-system push notification in this version.
+
+Automatic scans persist the completed time window and pagination cursors. Each
+scheduler tick handles up to three due trackers and one page (up to 100 posts) per
+service phrase. Additional pages resume in a later tick without advancing the
+watermark early. A two-minute overlap and database uniqueness prevent gaps from
+normal indexing delay and repeated alerts. Provider search/index limitations can
+still omit posts. Scheduler delays and a busy tracker queue can increase latency.
+Failures preserve the last successful checkpoint and retry after about 10 minutes.
+A shared PostgreSQL advisory lock prevents overlapping workers.
+
+### Scheduler setup
+
+On the existing free Render service use the GitHub Actions workflow
+`.github/workflows/monitor.yml`; it wakes the server and calls the protected tick
+endpoint approximately every 10 minutes. GitHub schedules can be delayed, run
+only from the default branch, and may disable after extended repository inactivity.
+Do not describe this as instant or guaranteed continuous monitoring.
+
+1. Deploy version 0.6 with migration `d04ba92e531c` applied.
+2. Set a cryptographically random `MONITOR_JOB_TOKEN` of at least 32 bytes in Render.
+3. Set the same value in the GitHub repository Actions secret `MONITOR_JOB_TOKEN`.
+4. Set repository variable `SOCIALRADAR_URL` to the application's HTTPS origin.
+5. Merge the workflow to the default branch and run **Find new client requests**
+   once manually; verify the workflow and tracker last-check/error status.
+
+The scheduler credential only permits the bounded monitoring tick; it cannot log
+in as a user or read private leads. Keep it out of Git and logs. Normal user JWTs
+cannot invoke the internal endpoint. The status API indicates credential setup,
+not proof that an external scheduler is running; last-check time is the evidence.
+No new paid Render service is required by this workflow. Existing free-tier
+limits still apply.
+
+For an independently managed server with database access, an alternative is
+`python -m app.monitoring_worker --once` from cron, or
+`python -m app.monitoring_worker` as a supervised worker. Configure only the intended
+scheduler; the database lock protects against accidental overlap. The worker
+handles SIGTERM by finishing its current bounded tick before stopping.

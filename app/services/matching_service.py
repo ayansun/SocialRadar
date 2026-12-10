@@ -27,6 +27,13 @@ def find_matched_keywords(tracker: Tracker, post: Post) -> list[str]:
     if post.platform not in tracker.platforms:
         return []
 
+    if tracker.monitoring_enabled:
+        from app.services.intent_service import detect_request
+        if not detect_request(post.text, tracker.keywords)[0]:
+            return []
+        if post.source != "bluesky" or post.published_at is None or post.published_at < tracker.monitoring_started_at:
+            return []
+
     text = normalize_text(post.text)
 
     for excluded in tracker.excluded_keywords:
@@ -84,8 +91,8 @@ def match_post(db: Session, post: Post) -> list[Match]:
 def reevaluate_tracker(db: Session, tracker: Tracker) -> None:
     """Re-check all stored posts after a tracker was created or changed.
 
-    - A match that no longer fits the new settings is removed
-      (together with its notification).
+    - Unprocessed matches that no longer fit are removed. Saved/contacted
+      matches and their notifications are retained as history.
     - A match that still fits is kept with its lead status; only the list of
       matched keywords is refreshed.
     - A post that fits now but had no match gets one, but only if the
@@ -99,7 +106,8 @@ def reevaluate_tracker(db: Session, tracker: Tracker) -> None:
         existing = existing_matches.get(post.id)
 
         if existing is not None and not keywords:
-            remove_match(db, existing)
+            if existing.status not in (LeadStatus.SAVED.value, LeadStatus.CONTACTED.value):
+                remove_match(db, existing)
         elif existing is not None:
             existing.matched_keywords = keywords
         elif keywords and tracker.is_active:

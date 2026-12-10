@@ -56,6 +56,7 @@ class TrackerCreate(BaseModel):
     )
     platforms: list[Platform]
     is_active: bool = True
+    monitoring_enabled: bool = False
 
     model_config = ConfigDict(
         json_schema_extra={
@@ -103,6 +104,7 @@ class TrackerUpdate(BaseModel):
     excluded_keywords: list[str] | None = Field(default=None, max_length=MAX_KEYWORDS)
     platforms: list[Platform] | None = None
     is_active: bool | None = None
+    monitoring_enabled: bool | None = None
 
     model_config = ConfigDict(
         json_schema_extra={"example": {"keywords": ["need a website"], "is_active": False}}
@@ -141,6 +143,14 @@ class TrackerUpdate(BaseModel):
 
 
 class TrackerResponse(BaseModel):
+    monitoring_enabled: bool
+    monitoring_started_at: datetime | None = None
+    monitoring_watermark: datetime | None = None
+    monitoring_next_run_at: datetime | None = None
+    monitoring_last_attempt_at: datetime | None = None
+    monitoring_last_error: str | None = None
+    monitoring_last_summary: dict | None = None
+    last_scanned_at: datetime | None = None
     id: int
     name: str
     keywords: list[str]

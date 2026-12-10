@@ -132,6 +132,8 @@ function parseList(text) {
 // --- notice line (result of the last action) --------------------------------
 
 let noticeTimer = null;
+let notificationBaseline = null;
+let pollingNotifications = false;
 
 function showNotice(text, isError = false) {
   if (!currentUser) return;
@@ -225,7 +227,8 @@ function platformLabel(platform) {
 }
 
 function demoTag(post) {
-  return post.source === "demo" ? '<span class="tag tag-demo">demo</span>' : "";
+  const label = post.source === "demo" ? "demo" : post.source === "bluesky" ? "Bluesky API" : "manual";
+  return `<span class="tag tag-demo">${label}</span>`;
 }
 
 /**
@@ -255,7 +258,7 @@ function highlightKeywords(text, keywords) {
 }
 
 function postLink(post) {
-  const label = post.source === "demo" ? "Demo link" : "Original post";
+  const label = post.source === "demo" ? "Demo link" : post.source === "manual" ? "Provided link (manual)" : "Original post";
   return `<a href="${escapeHtml(post.url)}" target="_blank" rel="noopener noreferrer">${label}</a>`;
 }
 
@@ -281,6 +284,7 @@ function renderMatch(match, withActions) {
         <span class="status status-${match.status}">${STATUS_NAMES[match.status]}</span>
       </div>
       <p class="post-text">${highlightKeywords(match.post.text, match.matched_keywords)}</p>
+      <details class="priority-explanation"><summary>Priority ${match.priority_score}/100 · ${match.still_matches ? "Why this lead?" : "Retained history"}</summary><ul>${match.priority_reasons.map((reason) => `<li>${escapeHtml(reason)}</li>`).join("")}</ul><p class="hint">Rule-based priority, not a conversion probability.</p></details>
       <p class="match-line">${escapeHtml(match.tracker_name)}<span class="meta">${keywords}</span></p>
       <div class="actions ${withActions ? "" : "actions-bare"}">
         ${buttons}
@@ -381,6 +385,11 @@ let editingTrackerId = null; // null = the form creates a new tracker
 
 async function loadTrackers() {
   const isLatest = beginLoad("loadTrackers");
+  api("/api/monitoring/status").then((status) => {
+    if (isLatest()) $("#monitoring-status").textContent = status.scheduler_configured
+      ? "Server monitoring is configured. Checks run about every 10 minutes; scheduler delays are possible."
+      : "Automatic monitoring is pending server setup. You can save your preferences; automatic checks are not active yet.";
+  }).catch((error) => { if (!error.silent && isLatest()) $("#monitoring-status").textContent = "Could not verify the automatic monitoring service."; });
   const box = $("#tracker-list");
   showLoading(box);
 
@@ -425,7 +434,11 @@ function renderTracker(tracker) {
         <dt>Platforms</dt><dd>${platforms}</dd>
         <dt>Matches</dt><dd class="number">${tracker.match_count}</dd>
       </dl>
+      <p class="hint">Automatic monitoring: ${tracker.monitoring_enabled ? (tracker.is_active ? "On — explicit client requests only" : "Paused") : "Off"}.</p>
+      ${tracker.monitoring_enabled ? `<p class="hint">Last automatic check: ${tracker.monitoring_last_attempt_at ? formatTime(tracker.monitoring_last_attempt_at) : "waiting for scheduler"}. ${tracker.monitoring_last_error ? escapeHtml(tracker.monitoring_last_error) : tracker.monitoring_last_summary ? `${tracker.monitoring_last_summary.matches_created} new requests, ${tracker.monitoring_last_summary.rejected} rejected.${tracker.monitoring_last_summary.catching_up ? " Catching up on remaining search pages." : ""}` : "New requests will be saved to Notifications."}</p>` : ""}
+      <p class="hint">Last successful scan: ${tracker.last_scanned_at ? formatTime(tracker.last_scanned_at) : "never"}. Up to 3 keywords · 20 results each · 60-second cooldown.</p>
       <div class="actions">
+        ${tracker.is_active && tracker.platforms.includes("bluesky") ? `<button type="button" class="primary" data-action="scan-tracker" data-id="${tracker.id}">Find opportunities</button>` : ""}
         <button type="button" data-action="edit-tracker" data-id="${tracker.id}">Edit</button>
         <button type="button" data-action="toggle-tracker" data-id="${tracker.id}">${tracker.is_active ? "Pause" : "Activate"}</button>
         <button type="button" data-action="delete-tracker" data-id="${tracker.id}">Delete</button>
@@ -443,6 +456,7 @@ function readTrackerForm() {
     excluded_keywords: parseList($("#tracker-excluded").value),
     platforms: platforms,
     is_active: $("#tracker-active").checked,
+    monitoring_enabled: $("#tracker-monitoring").checked,
   };
 }
 
@@ -455,6 +469,7 @@ function startEditingTracker(tracker) {
     input.checked = tracker.platforms.includes(input.value);
   });
   $("#tracker-active").checked = tracker.is_active;
+  $("#tracker-monitoring").checked = tracker.monitoring_enabled;
 
   $("#tracker-form-title").textContent = `Edit "${tracker.name}"`;
   $("#tracker-submit").textContent = "Save changes";
@@ -510,6 +525,16 @@ $("#tracker-list").addEventListener("click", async (event) => {
   const id = Number(button.dataset.id);
   const tracker = trackers.find((item) => item.id === id);
   if (!tracker) return;
+
+  if (button.dataset.action === "scan-tracker") {
+    if (button.disabled) return;
+    button.disabled = true;
+    button.textContent = "Scanning Bluesky…";
+    await runAction(() => api(`/api/trackers/${id}/scan`, {method: "POST"}), (r) =>
+      `Scan complete: ${r.checked} checked, ${r.imported} imported, ${r.matches_created} new leads, ${r.duplicates} duplicates, ${r.rejected} excluded.${r.keywords_not_searched ? ` Only the first 3 keywords were searched; ${r.keywords_not_searched} remain.` : ""}`);
+    if (button.isConnected) { button.disabled = false; button.textContent = "Find opportunities"; }
+    return;
+  }
 
   if (button.dataset.action === "edit-tracker") {
     startEditingTracker(tracker);
@@ -646,8 +671,9 @@ async function loadMatches() {
   }
 
   if (!isLatest()) return;
+  if ($("#filter-demand").value === "requests") matches = matches.filter((match) => match.demand_detected && match.still_matches);
   if (matches.length === 0) {
-    const hasFilters = params.toString() !== "";
+    const hasFilters = params.toString() !== "" || $("#filter-demand").value === "requests";
     box.innerHTML = hasFilters
       ? emptyState("No matches for these filters")
       : emptyState(
@@ -657,6 +683,7 @@ async function loadMatches() {
     return;
   }
 
+  if ($("#filter-sort").value === "priority") matches.sort((a, b) => b.priority_score - a.priority_score || b.id - a.id);
   box.innerHTML = `<ul class="list">${matches.map((match) => renderMatch(match, true)).join("")}</ul>`;
 }
 
@@ -707,7 +734,7 @@ async function loadPosts() {
     </div>`;
 }
 
-["#filter-platform", "#filter-tracker", "#filter-status"].forEach((selector) => {
+["#filter-platform", "#filter-tracker", "#filter-status", "#filter-sort", "#filter-demand"].forEach((selector) => {
   $(selector).addEventListener("change", loadMatches);
 });
 
@@ -906,6 +933,12 @@ async function loadUnreadCount() {
     const stats = await api("/api/stats");
     if (!isLatest()) return;
     $("#nav-unread").textContent = stats.notifications_unread > 0 ? stats.notifications_unread : "";
+    if (notificationBaseline !== null && stats.notifications_unread > notificationBaseline) {
+      showNotice(`${stats.notifications_unread - notificationBaseline} new lead notification(s). Open Notifications to review.`);
+      if (currentView() === "notifications") loadNotifications();
+      if (currentView() === "feed") loadMatches();
+    }
+    notificationBaseline = stats.notifications_unread;
   } catch (error) {
     if (error.silent || !isLatest()) return;
     $("#nav-unread").textContent = "";
@@ -983,11 +1016,12 @@ function endSession(message = "") {
   activeRequests.forEach((controller) => controller.abort());
   saveToken(null);
   currentUser = null;
+  notificationBaseline = null;
   $(".app").hidden = true;
   $("#user-name").textContent = "";
   $("#nav-unread").textContent = "";
   ["#dashboard-stats", "#dashboard-pipeline", "#dashboard-recent", "#tracker-list",
-    "#feed-list", "#post-list", "#notification-list", "#bluesky-search-results"].forEach((selector) => { $(selector).replaceChildren(); });
+    "#feed-list", "#post-list", "#notification-list", "#bluesky-search-results", "#monitoring-status"].forEach((selector) => { $(selector).replaceChildren(); });
   trackers = [];
   resetTrackerForm();
   $("#bluesky-search-form").reset();
@@ -1046,6 +1080,7 @@ $("#auth-form").addEventListener("submit", async (event) => {
   activeRequests.forEach((controller) => controller.abort());
   saveToken(null);
   currentUser = null;
+  notificationBaseline = null;
   showAuthError("");
   try {
     if (registerMode) {
@@ -1101,3 +1136,14 @@ async function start() {
 window.addEventListener("hashchange", () => { if (currentUser) showView(); });
 setAuthMode(false);
 start();
+
+// Poll only the user's notification counter; scanning runs on the server.
+// One request at a time, suspended in hidden tabs, cleared by sessionVersion.
+setInterval(async () => {
+  if (!currentUser || document.hidden || pollingNotifications) return;
+  pollingNotifications = true;
+  try { await loadUnreadCount(); } finally { pollingNotifications = false; }
+}, 30000);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && currentUser && !pollingNotifications) loadUnreadCount();
+});
